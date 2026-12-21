@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import ProductsTab from "../../../../components/seller/ProductsTab";
-import SellerTabs from "../../../../components/seller/SellerTabs";
 import type { Product } from "../../../../components/seller/types";
 
 type ApiVariant = {
@@ -31,24 +30,31 @@ export default function ProductsPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // the store id is kept in the browser until login exists
-    let id: number | null = null;
+    let cancelled = false;
 
-    try {
-      const raw = localStorage.getItem("localspace_store_id");
-      if (raw && Number.isSafeInteger(Number(raw))) id = Number(raw);
-    } catch {}
+    // ask the server for THIS account's own store
+    fetch("/api/stores/me")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return null;
 
-    setStoreId(id);
+                const list = data?.businesses ?? [];
+        const store =
+          list.find((b: { seller_type: string }) => b.seller_type === "store") ??
+          list.find(
+            (b: { business_mode: string | null }) => b.business_mode === "duo"
+          );
+        if (!store) return null;
 
-    if (id === null) {
-      setLoading(false);
-      return;
-    }
+        setStoreId(Number(store.id));
 
-    fetch(`/api/products?storeId=${id}`)
-      .then((res) => res.json())
-      .then((list: ApiProduct[]) =>
+        return fetch(`/api/products?storeId=${Number(store.id)}`).then((res) =>
+          res.json()
+        );
+      })
+      .then((list: ApiProduct[] | null) => {
+        if (cancelled || !Array.isArray(list)) return;
+
         setProducts(
           list.map((p) => ({
             id: p.id,
@@ -60,31 +66,36 @@ export default function ProductsPage() {
             description: p.description ?? "",
             variants: p.variants ?? [],
           }))
-        )
-      )
+        );
+      })
       .catch(() => {})
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   return (
     <div className="mx-auto max-w-6xl px-6 py-12 text-white">
-      <h1 className="mb-6 text-3xl font-bold">My Store</h1>
-      <SellerTabs />
+      <h1 className="mb-6 text-3xl font-bold text-[#d4a63a]">My Products</h1>
 
       {loading ? (
         <p className="py-20 text-center text-sm text-gray-300">Loading...</p>
       ) : storeId === null ? (
         <div className="rounded-2xl border border-dashed border-white/20 px-6 py-20 text-center">
-          <p className="text-lg font-semibold">Set up your business info first</p>
+          <p className="text-lg font-semibold">You don&apos;t have a store yet</p>
           <p className="mt-1 text-sm text-gray-300">
-            Your products need a store to belong to.
+            Register your store to start adding products.
           </p>
 
           <Link
-            href="/seller/business"
-            className="mt-6 inline-block rounded-full bg-[#c4b5fd] px-6 py-2.5 text-sm font-medium text-gray-900 transition hover:brightness-95"
+            href="/seller/business?type=store"
+            className="mt-6 inline-block rounded-full bg-[#d4a63a] px-6 py-2.5 text-sm font-semibold text-[#1e1b4b] transition hover:brightness-95"
           >
-            Go to Business info
+            Register your store
           </Link>
         </div>
       ) : (

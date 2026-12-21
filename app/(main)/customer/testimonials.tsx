@@ -16,7 +16,7 @@ const testimonials: Testimonial[] = [
     rating: 5,
     text: "I booked a plumber in ten minutes and he showed up the same day. No more asking around.",
   },
- {
+  {
     name: "Uche-Awaji O.",
     role: "Seller",
     rating: 5,
@@ -31,7 +31,7 @@ const testimonials: Testimonial[] = [
   {
     name: "Tunde A.",
     role: "Seller",
-    rating: 4.,
+    rating: 4,
     text: "My first week on Local Space brought in new orders from people living near my shop.",
   },
   {
@@ -71,12 +71,12 @@ export default function Testimonials() {
   };
 
   return (
-    <section className="relative mx-auto w-full max-w-5xl overflow-hidden rounded-3xl bg-[#332d83]/30 px-6 py-14">
-            <div className="relative">
-        <h2 className="text-center text-3xl font-bold text-white md:text-4xl">
+    <section className="relative mx-auto w-full max-w-5xl overflow-hidden rounded-3xl bg-[#faf6ef] px-6 py-14 shadow-xl">
+      <div className="relative">
+        <h2 className="text-center text-3xl font-bold text-[#1e1b4b] md:text-4xl">
           Testimonials
         </h2>
-        <p className="mt-2 text-center text-sm text-white/70">
+        <p className="mt-2 text-center text-sm text-slate-600">
           What our customers and sellers say about Local Space.
         </p>
 
@@ -87,24 +87,24 @@ export default function Testimonials() {
           {testimonials.map((t) => (
             <article
               key={t.name}
-              className="flex w-72 shrink-0 snap-start flex-col gap-4 rounded-2xl bg-white/95 p-6 shadow-lg"
+              className="flex w-72 shrink-0 snap-start flex-col gap-4 rounded-2xl border border-[#f59e0b]/30 bg-[#1e1b4b] p-6 shadow-lg"
             >
               <Stars rating={t.rating} />
 
-              <div className="flex items-center justify-between gap-2">
-                <p className="font-bold text-slate-900">{t.name}</p>
+              <p className="text-sm leading-relaxed text-white/90">{t.text}</p>
+
+              <div className="mt-auto flex items-center justify-between gap-2 pt-2">
+                <p className="font-bold text-white">{t.name}</p>
                 <span
                   className={
                     t.role === "Seller"
-                      ? "rounded-full bg-[#332d83] px-3 py-0.5 text-xs font-medium text-white"
-                      : "rounded-full bg-[#f59e0b] px-3 py-0.5 text-xs font-medium text-neutral-900"
+                      ? "rounded-full bg-[#f59e0b] px-3 py-0.5 text-xs font-medium text-neutral-900"
+                      : "rounded-full bg-white/15 px-3 py-0.5 text-xs font-medium text-white"
                   }
                 >
                   {t.role}
                 </span>
               </div>
-
-              <p className="text-sm leading-relaxed text-slate-600">{t.text}</p>
             </article>
           ))}
         </div>
@@ -116,7 +116,7 @@ export default function Testimonials() {
               type="button"
               onClick={() => scroll(dir)}
               aria-label={dir === -1 ? "Previous testimonials" : "Next testimonials"}
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-slate-900 shadow transition hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f59e0b]"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-[#1e1b4b] text-white shadow transition hover:bg-[#332d83] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f59e0b]"
             >
               <svg
                 viewBox="0 0 24 24"

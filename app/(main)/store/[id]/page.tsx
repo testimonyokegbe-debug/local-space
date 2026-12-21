@@ -9,6 +9,7 @@ type StoreRow = {
   name: string;
   description: string | null;
   logo_url: string | null;
+  business_mode: string | null;
 };
 
 type Product = {
@@ -31,9 +32,13 @@ async function StoreDetail({ params, searchParams }: Props) {
   let store: StoreRow | undefined;
 
   try {
+    // a store business, or a duo business (duo has both sections)
     const { rows } = await pool.query(
-      `SELECT id, name, description, logo_url
-       FROM stores WHERE id = $1`,
+      `SELECT id, name, description, logo_url, business_mode
+       FROM stores
+       WHERE id = $1
+         AND is_created = true
+         AND (seller_type = 'store' OR business_mode = 'duo')`,
       [id]
     );
     store = rows[0];
@@ -43,6 +48,8 @@ async function StoreDetail({ params, searchParams }: Props) {
   }
 
   if (!store) notFound();
+
+  const isDuo = store.business_mode === "duo";
 
   let products: Product[] = [];
 
@@ -81,10 +88,34 @@ async function StoreDetail({ params, searchParams }: Props) {
             Store
           </Link>
 
-          {/* Business name + description */}
-          <h1 className="mt-8 text-3xl font-bold md:text-5xl">{store.name}</h1>
+          {/* Business name (and Duo badge) + description */}
+          <div className="mt-8 flex flex-wrap items-center gap-3">
+            <h1 className="text-3xl font-bold md:text-5xl">{store.name}</h1>
+
+            {isDuo && (
+              <span className="rounded-full border border-[#c4b5fd]/50 px-3 py-1 text-sm font-medium text-[#c4b5fd]">
+                Duo
+              </span>
+            )}
+          </div>
+
           {store.description && (
             <p className="mt-3 text-neutral-300">{store.description}</p>
+          )}
+
+          {/* Duo only: switch between this business's products and services */}
+          {isDuo && (
+            <div className="mt-6 inline-flex gap-1 rounded-full border border-[#c4b5fd]/40 p-1">
+              <span className="rounded-full bg-[#f59e0b] px-5 py-1.5 text-sm font-semibold text-[#1e1b4b]">
+                Products
+              </span>
+              <Link
+                href={`/Service/${store.id}`}
+                className="rounded-full px-5 py-1.5 text-sm font-medium text-[#c4b5fd] transition hover:bg-white/10"
+              >
+                Services
+              </Link>
+            </div>
           )}
 
           {/* Products */}

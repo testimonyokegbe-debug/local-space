@@ -2,7 +2,6 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { pool } from "@/lib/db";
-import StorePageNavbar from "@/components/StorePageNavbar";
 import ProductView from "@/components/ProductView";
 import type { ViewProduct } from "@/components/ProductView";
 
@@ -11,13 +10,12 @@ type Props = { params: Promise<{ id: string; productId: string }> };
 async function ProductDetail({ params }: Props) {
   const { id, productId } = await params;
 
-  let store: { id: number; name: string; logo_url: string | null } | undefined;
+  let store: { id: number } | undefined;
 
   try {
-    const { rows } = await pool.query(
-      "SELECT id, name, logo_url FROM stores WHERE id = $1",
-      [id]
-    );
+    const { rows } = await pool.query("SELECT id FROM stores WHERE id = $1", [
+      id,
+    ]);
     store = rows[0];
   } catch {
     store = undefined;
@@ -72,29 +70,22 @@ async function ProductDetail({ params }: Props) {
   if (!product) notFound();
 
   return (
-    <>
-      <StorePageNavbar
-        logoUrl={store.logo_url}
-        storeName={store.name}
-        showSearch={false}
-      />
+    <main className="min-h-screen px-6 py-8 text-white">
+      <div className="mx-auto max-w-6xl">
+        {/* Back to the store */}
+        <Link
+          href={`/store/${store.id}`}
+          className="inline-flex items-center gap-2 rounded-lg border border-[#f59e0b]/40 bg-[#1e1b4b] px-4 py-2 text-sm font-medium text-[#f59e0b] transition hover:bg-[#2e2a7a]"
+        >
+          <span aria-hidden="true">←</span>
+          Back to Store
+        </Link>
 
-      <main className="min-h-screen px-6 py-10 text-white">
-        <div className="mx-auto max-w-6xl">
-          {/* Back to the store */}
-          <Link
-            href={`/store/${store.id}`}
-            className="inline-block rounded-full bg-[#f59e0b] px-5 py-2 text-sm font-semibold text-[#1e1b4b] transition hover:bg-amber-400"
-          >
-            Back
-          </Link>
-
-          <div className="mt-8">
-            <ProductView product={product} />
-          </div>
+        <div className="mt-6">
+          <ProductView product={product} />
         </div>
-      </main>
-    </>
+      </div>
+    </main>
   );
 }
 

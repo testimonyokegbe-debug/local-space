@@ -1,36 +1,60 @@
 "use client";
 
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { Briefcase, X } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { assets } from "@/lib/assets";
 
-export default function StorePageNavbar({
-  logoUrl,
-  storeName,
-  showSearch = true,
-}: {
+type Props = {
   logoUrl?: string | null;
   storeName: string;
   showSearch?: boolean;
-}) {
-  const [query, setQuery] = useState("");
+  type?: "store" | "service";
+};
+
+function NavbarContent({
+  logoUrl,
+  storeName,
+  showSearch = true,
+  type = "store",
+}: Props) {
   const router = useRouter();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const urlQ = searchParams.get("q") ?? "";
+  const [query, setQuery] = useState(urlQ);
 
-  // always points at the store page, e.g. /store/8
-  const storeHref = pathname.split("/").slice(0, 3).join("/");
+  // keep the box in sync with the URL
+  useEffect(() => {
+    setQuery(urlQ);
+  }, [urlQ]);
+
+  const isService = type === "service";
+
+  // always points at this business page, e.g. /store/16 or /Service/18
+  const baseHref = pathname.split("/").slice(0, 3).join("/");
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    router.push(`${storeHref}?q=${encodeURIComponent(query)}`);
+    const q = query.trim();
+    router.push(q ? `${baseHref}?q=${encodeURIComponent(q)}` : baseHref);
+  };
+
+  const clear = () => {
+    setQuery("");
+    if (urlQ) router.push(baseHref);
   };
 
   return (
-    <nav className="mx-auto mt-4 flex w-[92%] max-w-6xl items-center justify-between gap-4 rounded-full border border-amber-500 bg-[#1e1b4b] px-6 py-3">
-      {/* Store logo (or store icon if no logo) */}
-      <Link href={storeHref} aria-label={storeName} className="shrink-0">
+    <nav className="mx-auto mt-4 flex w-[92%] max-w-6xl flex-wrap items-center justify-between gap-3 rounded-3xl border border-amber-500 bg-[#1e1b4b] px-4 py-3 md:flex-nowrap md:gap-4 md:rounded-full md:px-6">
+      {/* Business logo (or an icon if there is no logo) */}
+      <Link
+        href={baseHref}
+        aria-label={storeName}
+        className="order-1 shrink-0"
+      >
         {logoUrl ? (
           <Image
             src={logoUrl}
@@ -41,46 +65,90 @@ export default function StorePageNavbar({
           />
         ) : (
           <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-white">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="#1e1b4b"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="h-5 w-5"
-            >
-              <path d="M3 9l1-5h16l1 5" />
-              <path d="M4 9v11h16V9" />
-              <path d="M9 20v-6h6v6" />
-            </svg>
+            {isService ? (
+              <Briefcase size={20} className="text-[#1e1b4b]" />
+            ) : (
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="#1e1b4b"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-5 w-5"
+              >
+                <path d="M3 9l1-5h16l1 5" />
+                <path d="M4 9v11h16V9" />
+                <path d="M9 20v-6h6v6" />
+              </svg>
+            )}
           </div>
         )}
       </Link>
 
-      {/* Search (hidden on the product page) */}
+      {/* Search: own row on phones, in the middle on desktop */}
       {showSearch && (
-        <form
-          onSubmit={handleSearch}
-          className="flex flex-1 items-center rounded-full bg-white px-4 py-2 md:max-w-md"
-        >
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search this store..."
-            className="w-full bg-transparent text-sm text-indigo-950 outline-none"
-          />
-          <button type="submit" aria-label="Search">
-            <Image src={assets.search} alt="Search" width={20} height={20} />
-          </button>
-        </form>
+        <div className="order-3 w-full md:order-2 md:w-auto md:max-w-md md:flex-1">
+          <form
+            onSubmit={handleSearch}
+            className="flex w-full items-center rounded-full bg-white px-4 py-2"
+          >
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={
+                isService ? "Search this business..." : "Search this store..."
+              }
+              autoComplete="off"
+              className="w-full bg-transparent text-sm text-indigo-950 outline-none"
+            />
+
+            {query && (
+              <button
+                type="button"
+                onClick={clear}
+                aria-label="Clear search"
+                className="mr-2 text-neutral-500 hover:text-neutral-900"
+              >
+                <X size={18} />
+              </button>
+            )}
+
+            <button type="submit" aria-label="Search">
+              <Image src={assets.search} alt="Search" width={20} height={20} />
+            </button>
+          </form>
+        </div>
       )}
 
-      {/* Cart */}
-      <Link href="/store/cart" aria-label="Cart" className="shrink-0">
-        <Image src={assets.cart} alt="Cart" width={26} height={26} />
-      </Link>
+      {/* Right side: cart for stores, Home for services */}
+      <div className="order-2 shrink-0 md:order-3">
+        {isService ? (
+          <Link
+            href="/customer"
+            className="text-amber-500 hover:text-amber-400"
+          >
+            Home
+          </Link>
+        ) : (
+          <Link href="/store/cart" aria-label="Cart">
+            <Image src={assets.cart} alt="Cart" width={26} height={26} />
+          </Link>
+        )}
+      </div>
     </nav>
+  );
+}
+
+export default function StorePageNavbar(props: Props) {
+  return (
+    <Suspense
+      fallback={
+        <nav className="mx-auto mt-4 h-[62px] w-[92%] max-w-6xl rounded-full border border-amber-500 bg-[#1e1b4b]" />
+      }
+    >
+      <NavbarContent {...props} />
+    </Suspense>
   );
 }

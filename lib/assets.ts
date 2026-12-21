@@ -8,4 +8,6 @@ export const assets = {
   store: "/images/store.svg",
   cart: "/images/cart.svg",
   search: "/images/search.svg",
+  Localspace: "/images/Localspace.jpg",
+  philosphy: "/images/philosophy.jpg",
 };

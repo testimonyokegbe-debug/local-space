@@ -349,25 +349,17 @@ export default function ServicesTab({ services, setServices }: Props) {
   return (
     <>
       {/* Toolbar */}
-      <div className="mb-6 flex justify-end gap-3">
-        <button
-          type="button"
-          onClick={() => setViewModal(true)}
-          className="rounded-full bg-[#c4b5fd] px-5 py-2.5 text-sm font-medium text-gray-900 transition hover:brightness-95"
-        >
-          View services
-        </button>
-
-        {services.length > 0 && (
+      {services.length > 0 && (
+        <div className="mb-6 flex justify-end">
           <button
             type="button"
             onClick={openAdd}
-            className="rounded-full border border-white/20 px-5 py-2.5 text-sm font-medium text-gray-200 transition hover:bg-white/10"
+            className="rounded-full bg-[#d4a63a] px-5 py-2.5 text-sm font-semibold text-[#1e1b4b] transition hover:brightness-95"
           >
             + Add service
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* List */}
       {services.length === 0 ? (
@@ -380,7 +372,7 @@ export default function ServicesTab({ services, setServices }: Props) {
           <button
             type="button"
             onClick={openAdd}
-            className="mt-6 rounded-full bg-[#c4b5fd] px-6 py-2.5 text-sm font-medium text-gray-900 transition hover:brightness-95"
+            className="mt-6 rounded-full bg-[#d4a63a] px-6 py-2.5 text-sm font-semibold text-[#1e1b4b] transition hover:brightness-95"
           >
             + Add service
           </button>
@@ -493,9 +485,9 @@ export default function ServicesTab({ services, setServices }: Props) {
         </div>
       )}
 
-      {/* VIEW MODAL */}
+      {/* CATALOGUE MODAL */}
       {viewModal && (
-        <Modal title="Your services" error="" onClose={() => setViewModal(false)}>
+        <Modal title="Catalogue" error="" onClose={() => setViewModal(false)}>
           <div className="mt-5 flex flex-col gap-3">
             {services.length === 0 && (
               <p className="py-6 text-center text-sm text-gray-300">

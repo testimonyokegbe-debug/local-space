@@ -1,12 +1,20 @@
 import { NextResponse } from "next/server";
 import { pool } from "../../../lib/db";
 import { toService, parseService } from "../../../lib/services";
+import { getMyBusinessSpaceId } from "../../../lib/businessSpace";
 
-// GET /api/services -> list all services
+// GET /api/services -> list only MY services
 export async function GET() {
   try {
+    const businessSpaceId = await getMyBusinessSpaceId();
+
+    if (!businessSpaceId) {
+      return NextResponse.json([]);
+    }
+
     const { rows } = await pool.query(
-      "SELECT * FROM services ORDER BY created_at DESC"
+      "SELECT * FROM services WHERE store_id = $1 ORDER BY created_at DESC",
+      [businessSpaceId]
     );
     return NextResponse.json(rows.map(toService));
   } catch (err) {
@@ -18,8 +26,17 @@ export async function GET() {
   }
 }
 
-// POST /api/services -> add a service
+// POST /api/services -> add a service to MY business space
 export async function POST(req: Request) {
+  const businessSpaceId = await getMyBusinessSpaceId();
+
+  if (!businessSpaceId) {
+    return NextResponse.json(
+      { error: "Create your business space first." },
+      { status: 403 }
+    );
+  }
+
   const body = await req.json().catch(() => null);
 
   if (!body) {
@@ -36,8 +53,8 @@ export async function POST(req: Request) {
     const { rows } = await pool.query(
       `INSERT INTO services
         (name, price, availability, days, time_from, time_to,
-         phone, location, social, image, variants)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+         phone, location, social, image, variants, store_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
        RETURNING *`,
       [
         data.name,
@@ -51,6 +68,7 @@ export async function POST(req: Request) {
         data.social,
         data.image,
         JSON.stringify(data.variants),
+        businessSpaceId,
       ]
     );
 

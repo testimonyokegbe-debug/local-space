@@ -4,95 +4,133 @@ import Image from "next/image";
 import { Briefcase } from "lucide-react";
 import { pool } from "@/lib/db";
 import ServiceNavbar from "@/components/ServiceNavbar";
+import ItemResultCard from "@/components/ItemResultCard";
 
-type Variant = { price?: string };
+async function BusinessList({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string }>;
+}) {
+  const { q: rawQ = "" } = await searchParams;
+  const query = rawQ.trim();
+  const term = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
 
-const money = (value: number) => `₦${value.toLocaleString()}`;
+  // businesses: all of them, or only those whose name/category match
+  const { rows: businesses } = await pool.query(
+    `SELECT id, name, category, logo_url, business_mode
+     FROM stores
+     WHERE is_created = true AND seller_type = 'service'
+       AND ($1 = '' OR name ILIKE $2 OR category ILIKE $2)
+     ORDER BY created_at DESC`,
+    [query, term]
+  );
 
-// "From ₦5,500" when there are sub services, otherwise the normal price
-function priceLabel(price: string | null, variants: Variant[] | null) {
-  const list = variants ?? [];
-
-  if (list.length > 0) {
-    const prices = list.map((v) =>
-      v.price ? Number(v.price) : Number(price)
-    );
-    return `From ${money(Math.min(...prices))}`;
-  }
-
-  return price == null ? "" : money(Number(price));
-}
-
-async function ServiceList({ q }: { q: string }) {
-  const { rows: services } = q
+  // matching services themselves (only when searching)
+  const { rows: items } = query
     ? await pool.query(
-        `SELECT id, name, price, image, variants FROM services
-         WHERE name ILIKE $1 ORDER BY created_at DESC`,
-        [`%${q}%`]
+        `SELECT i.*, s.name AS business_name
+         FROM services i
+         JOIN stores s ON s.id = i.store_id
+         WHERE s.is_created = true
+           AND (s.seller_type = 'service' OR s.business_mode = 'duo')
+           AND i.name ILIKE $1
+         ORDER BY i.id DESC`,
+        [term]
       )
-    : await pool.query(
-        "SELECT id, name, price, image, variants FROM services ORDER BY created_at DESC"
-      );
+    : { rows: [] as any[] };
 
-  if (services.length === 0) {
+  if (businesses.length === 0 && items.length === 0) {
     return (
       <p className="mt-12 text-center text-neutral-400">
-        {q ? `No services found for "${q}".` : "No services yet. Check back soon."}
+        {query
+          ? `No services found for "${query}".`
+          : "No service providers yet. Check back soon."}
       </p>
     );
   }
 
   return (
-    <div className="mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-      {services.map((s) => (
-        <Link
-          key={s.id}
-          href={`/service/${s.id}`}
-          className="flex flex-col gap-6 rounded-2xl bg-[#2e2a7a] p-4"
-        >
-          {/* top row: service icon on the left, service image on the right */}
-          <div className="flex min-h-12 items-center justify-between gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white">
-              <Briefcase size={22} className="text-[#1e1b4b]" />
-            </div>
-
-            {s.image && (
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white">
-                <Image
-                  src={s.image}
-                  alt={s.name}
-                  width={48}
-                  height={48}
-                  className="h-full w-full object-cover"
-                />
-              </div>
-            )}
+    <>
+      {items.length > 0 && (
+        <section className="mt-10">
+          <h2 className="text-xl font-semibold text-[#c4b5fd]">Services</h2>
+          <div className="mt-4 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {items.map((i) => (
+              <ItemResultCard
+                key={i.id}
+                item={i}
+                href={`/Service/${i.store_id}`}
+              />
+            ))}
           </div>
+        </section>
+      )}
 
-          {/* bottom row: gold service name on the left, price on the right */}
-          <div className="flex items-center justify-between gap-3">
-            <span className="min-w-0 truncate rounded-full bg-[#f59e0b] px-3 py-1 text-sm font-semibold text-[#1e1b4b]">
-              {s.name}
-            </span>
+      {businesses.length > 0 && (
+        <section className="mt-10">
+          {query && (
+            <h2 className="text-xl font-semibold text-[#c4b5fd]">
+              Businesses
+            </h2>
+          )}
+          <div className="mt-4 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {businesses.map((b) => (
+              <Link
+                key={b.id}
+                href={`/Service/${b.id}`}
+                className="flex flex-col gap-6 rounded-2xl bg-[#2e2a7a] p-4"
+              >
+                <div className="flex min-h-12 items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white">
+                      <Briefcase size={22} className="text-[#1e1b4b]" />
+                    </div>
 
-            <p className="shrink-0 text-sm text-[#c4b5fd]">
-              {priceLabel(s.price, s.variants)}
-            </p>
+                    {b.business_mode === "duo" && (
+                      <span className="rounded-full border border-[#c4b5fd]/50 px-2.5 py-0.5 text-xs font-medium text-[#c4b5fd]">
+                        Duo
+                      </span>
+                    )}
+                  </div>
+
+                  {b.logo_url && (
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white">
+                      <Image
+                        src={b.logo_url}
+                        alt={b.name}
+                        width={48}
+                        height={48}
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <span className="min-w-0 truncate rounded-full bg-[#f59e0b] px-3 py-1 text-sm font-semibold text-[#1e1b4b]">
+                    {b.name}
+                  </span>
+
+                  {b.category && (
+                    <p className="min-w-0 truncate text-sm text-[#c4b5fd]">
+                      {b.category}
+                    </p>
+                  )}
+                </div>
+              </Link>
+            ))}
           </div>
-        </Link>
-      ))}
-    </div>
+        </section>
+      )}
+    </>
   );
 }
 
-export default async function ServicePage({
+export default function ServicePage({
   searchParams,
 }: {
   searchParams: Promise<{ q?: string }>;
 }) {
-  const { q = "" } = await searchParams;
-  const query = q.trim();
-
   return (
     <>
       <ServiceNavbar />
@@ -107,14 +145,13 @@ export default async function ServicePage({
           </p>
 
           <Suspense
-            key={query}
             fallback={
               <p className="mt-12 text-center text-neutral-400">
                 Loading services...
               </p>
             }
           >
-            <ServiceList q={query} />
+            <BusinessList searchParams={searchParams} />
           </Suspense>
         </div>
       </main>

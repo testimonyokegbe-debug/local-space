@@ -61,12 +61,16 @@ export async function updateSession(request: NextRequest) {
 
     const role = profile?.role ?? "customer";
 
-    // Everyone logged in can open the "become a seller" form
-    const isBecomeSeller = path.startsWith("/seller/business");
+    // Every logged-in user can open the business form (this is how a
+    // customer becomes a seller: saving it sets their role to seller)
+    const isBusinessPage = path.startsWith("/seller/business");
 
     if (isAdminArea && role !== "admin") return redirectTo("/customer");
-    if (isSellerArea && !isBecomeSeller && role !== "seller" && role !== "admin") {
-      return redirectTo("/customer");
+
+    // Other seller pages (products, services, catalogue) are seller-only.
+    // Non-sellers are sent to the business form to set up their business.
+    if (isSellerArea && !isBusinessPage && role !== "seller" && role !== "admin") {
+      return redirectTo("/seller/business");
     }
   }
 

@@ -2,41 +2,30 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense } from "react";
 import { assets } from "@/lib/assets";
+import SearchBar from "@/components/SearchBar";
 
-export default function StoreNavbar() {
-  const [query, setQuery] = useState("");
-  const router = useRouter();
-
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    router.push(`/store?q=${encodeURIComponent(query)}`);
-  };
-
+function NavbarContent() {
   return (
-    <nav className="mx-auto mt-4 flex w-[92%] max-w-6xl items-center justify-between gap-4 rounded-full border border-amber-500 bg-[#1e1b4b] px-6 py-3">
-      <Link href="/customer" className="text-lg font-bold text-amber-500">
+    <nav className="mx-auto mt-4 flex w-[92%] max-w-6xl flex-wrap items-center justify-between gap-3 rounded-3xl border border-amber-500 bg-[#1e1b4b] px-4 py-3 md:flex-nowrap md:gap-4 md:rounded-full md:px-6">
+      <Link
+        href="/customer"
+        className="order-1 text-lg font-bold text-amber-500"
+      >
         Local Space
       </Link>
 
-      <form
-        onSubmit={handleSearch}
-        className="flex flex-1 items-center rounded-full bg-white px-4 py-2 md:max-w-md"
-      >
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
+      {/* search: own row on phones, centered on desktop */}
+      <div className="order-3 flex basis-full justify-center md:order-2 md:basis-0 md:flex-1">
+        <SearchBar
+          type="store"
+          basePath="/store"
           placeholder="Search stores or products..."
-          className="w-full bg-transparent text-sm text-indigo-950 outline-none"
         />
-        <button type="submit" aria-label="Search">
-          <Image src={assets.search} alt="Search" width={20} height={20} />
-        </button>
-      </form>
+      </div>
 
-      <div className="flex items-center gap-5">
+      <div className="order-2 flex items-center gap-4 md:order-3 md:gap-5">
         <Link href="/customer" className="text-amber-500 hover:text-amber-400">
           Home
         </Link>
@@ -45,5 +34,19 @@ export default function StoreNavbar() {
         </Link>
       </div>
     </nav>
+  );
+}
+
+export default function StoreNavbar() {
+  return (
+    <Suspense
+      fallback={
+        <nav className="mx-auto mt-4 flex h-[62px] w-[92%] max-w-6xl items-center rounded-full border border-amber-500 bg-[#1e1b4b] px-6">
+          <span className="text-lg font-bold text-amber-500">Local Space</span>
+        </nav>
+      }
+    >
+      <NavbarContent />
+    </Suspense>
   );
 }

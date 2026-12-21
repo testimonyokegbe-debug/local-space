@@ -293,24 +293,14 @@ export default function ProductsTab({ products, setProducts, storeId }: Props) {
   return (
     <>
       {/* Toolbar */}
-      <div className="mb-6 flex justify-end gap-3">
+      <div className="mb-6 flex justify-end">
         <button
           type="button"
-          onClick={() => setViewModal(true)}
-          className="rounded-full bg-[#c4b5fd] px-5 py-2.5 text-sm font-medium text-gray-900 transition hover:brightness-95"
+          onClick={openAdd}
+          className="rounded-full bg-[#d4a63a] px-5 py-2.5 text-sm font-semibold text-[#1e1b4b] transition hover:brightness-95"
         >
-          View products
+          + Add product
         </button>
-
-        {products.length > 0 && (
-          <button
-            type="button"
-            onClick={openAdd}
-            className="rounded-full border border-white/20 px-5 py-2.5 text-sm font-medium text-gray-200 transition hover:bg-white/10"
-          >
-            + Add product
-          </button>
-        )}
       </div>
 
       {/* List */}
@@ -320,14 +310,6 @@ export default function ProductsTab({ products, setProducts, storeId }: Props) {
           <p className="mt-1 text-sm text-gray-300">
             Add your first product to get started.
           </p>
-
-          <button
-            type="button"
-            onClick={openAdd}
-            className="mt-6 rounded-full bg-[#c4b5fd] px-6 py-2.5 text-sm font-medium text-gray-900 transition hover:brightness-95"
-          >
-            + Add product
-          </button>
         </div>
       ) : (
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">

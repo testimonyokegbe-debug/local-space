@@ -13,9 +13,15 @@ const tabs = [
 export default function SellerTabs() {
   const pathname = usePathname();
 
+  // On the business setup page, only show the Business info tab
+  const visibleTabs =
+    pathname === "/seller/business"
+      ? tabs.filter((t) => t.href === "/seller/business")
+      : tabs;
+
   return (
     <div className="mb-8 flex gap-1 border-b border-white/10 sm:gap-2">
-      {tabs.map((item) => (
+      {visibleTabs.map((item) => (
         <Link
           key={item.href}
           href={item.href}

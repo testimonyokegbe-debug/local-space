@@ -1,125 +1,165 @@
 import { NextResponse } from "next/server";
 import { pool } from "../../../../lib/db";
+import { createClient } from "../../../../lib/supabase/server";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-const notFound = () =>
-  NextResponse.json({ error: "Store not found." }, { status: 404 });
-
-// Postgres throws this code when the id isn't a valid number/uuid
-const isBadId = (err: unknown) =>
-  (err as { code?: string } | null)?.code === "22P02";
-
-// GET /api/stores/:id -> one store
 export async function GET(_req: Request, { params }: Ctx) {
   const { id } = await params;
 
   try {
-    const { rows } = await pool.query("SELECT * FROM stores WHERE id = $1", [
-      id,
-    ]);
-
-    if (rows.length === 0) return notFound();
-
+    const { rows } = await pool.query("SELECT * FROM stores WHERE id = $1", [id]);
+    if (!rows[0]) {
+      return NextResponse.json({ error: "Store not found." }, { status: 404 });
+    }
     return NextResponse.json(rows[0]);
-  } catch (err) {
-    if (isBadId(err)) return notFound();
-    console.error(err);
+  } catch {
     return NextResponse.json(
-      { error: "Could not load store." },
+      { error: "Could not load the store." },
       { status: 500 }
     );
   }
 }
 
-// PUT /api/stores/:id -> save the whole Business info form (edit)
 export async function PUT(req: Request, { params }: Ctx) {
   const { id } = await params;
 
-  const body = await req.json().catch(() => null);
-
-  if (!body) {
-    return NextResponse.json({ error: "Invalid request." }, { status: 400 });
-  }
-
-  const name = String(body.name ?? "").trim();
-  const description = String(body.description ?? "").trim();
-  const category = String(body.category ?? "").trim();
-  const phone = String(body.phone ?? "").trim();
-  const email = String(body.email ?? "").trim();
-  const address = String(body.address ?? "").trim();
-  const location = String(body.location ?? "").trim();
-  const logoUrl = body.logo_url ? String(body.logo_url) : null;
-
-  if (!name) {
-    return NextResponse.json(
-      { error: "Enter your business name." },
-      { status: 400 }
-    );
-  }
-
-  if (!category) {
-    return NextResponse.json(
-      { error: "Select a business category." },
-      { status: 400 }
-    );
-  }
-
-  if (!phone) {
-    return NextResponse.json(
-      { error: "Enter your business phone number." },
-      { status: 400 }
-    );
-  }
-
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return NextResponse.json(
-      { error: "Enter a valid business email." },
-      { status: 400 }
-    );
-  }
-
   try {
-    const { rows } = await pool.query(
-      `UPDATE stores
-       SET name = $1, description = $2, category = $3, phone = $4,
-           email = $5, address = $6, location = $7,
-           logo_url = COALESCE($8, logo_url)
-       WHERE id = $9
-       RETURNING *`,
-      [name, description, category, phone, email, address, location, logoUrl, id]
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      return NextResponse.json({ error: "Not logged in." }, { status: 401 });
+    }
+
+    const b = await req.json();
+
+    const name = String(b.name ?? "").trim();
+    if (!name) {
+      return NextResponse.json(
+        { error: "Business name is required." },
+        { status: 400 }
+      );
+    }
+
+    // business names must be unique (ignores capital letters and extra spaces)
+    const taken = await pool.query(
+      `SELECT 1 FROM stores
+       WHERE lower(trim(name)) = lower($1)
+         AND owner_id IS DISTINCT FROM (SELECT owner_id FROM stores WHERE id = $2)
+       LIMIT 1`,
+      [name, id]
     );
 
-    if (rows.length === 0) return notFound();
+    if (taken.rows.length > 0) {
+      return NextResponse.json(
+        { error: "That business name is already taken. Try another one." },
+        { status: 409 }
+      );
+    }
+
+    const sellerType = b.seller_type ?? null;
+    if (sellerType !== null && !["store", "service"].includes(sellerType)) {
+      return NextResponse.json(
+        { error: "Invalid seller type." },
+        { status: 400 }
+      );
+    }
+
+    const accountNumber = String(b.account_number ?? "").trim();
+    if (accountNumber && !/^\d{10}$/.test(accountNumber)) {
+      return NextResponse.json(
+        { error: "Account number must be 10 digits." },
+        { status: 400 }
+      );
+    }
+
+    const businessMode = b.business_mode === "duo" ? "duo" : "single";
+
+    const { rows } = await pool.query(
+      `UPDATE stores SET
+        name = $1, description = $2, category = $3, phone = $4, email = $5,
+        address = $6, location = $7, logo_url = $8,
+        seller_type = $9, country = $10, bank_name = $11, account_number = $12,
+        business_mode = $13
+       WHERE id = $14 AND owner_id = $15
+       RETURNING *`,
+      [
+        name,
+        String(b.description ?? ""),
+        String(b.category ?? ""),
+        String(b.phone ?? ""),
+        String(b.email ?? ""),
+        String(b.address ?? ""),
+        String(b.location ?? ""),
+        b.logo_url ?? null,
+        sellerType,
+        String(b.country ?? "").trim() || null,
+        String(b.bank_name ?? "").trim() || null,
+        accountNumber || null,
+        businessMode,
+        id,
+        user.id,
+      ]
+    );
+
+    if (!rows[0]) {
+      return NextResponse.json({ error: "Store not found." }, { status: 404 });
+    }
 
     return NextResponse.json(rows[0]);
-  } catch (err) {
-    if (isBadId(err)) return notFound();
-    console.error(err);
+    } catch (err) {
+    console.error("PUT /api/stores/[id] failed:", err);
     return NextResponse.json(
-      { error: "Could not update store." },
+      { error: "Could not update the store." },
       { status: 500 }
     );
   }
 }
 
-// DELETE /api/stores/:id -> remove the store
 export async function DELETE(_req: Request, { params }: Ctx) {
   const { id } = await params;
 
   try {
-    const { rowCount } = await pool.query("DELETE FROM stores WHERE id = $1", [
-      id,
-    ]);
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
 
-    if (!rowCount) return notFound();
+    if (!user) {
+      return NextResponse.json({ error: "Not logged in." }, { status: 401 });
+    }
 
-    return NextResponse.json({ message: "Store deleted." });
-  } catch (err) {
-    if (isBadId(err)) return notFound();
-    console.error(err);
+    // only the owner can delete their business space
+    const owned = await pool.query(
+      "SELECT 1 FROM stores WHERE id = $1 AND owner_id = $2",
+      [id, user.id]
+    );
+
+    if (!owned.rows[0]) {
+      return NextResponse.json({ error: "Store not found." }, { status: 404 });
+    }
+
+    // remove the business's products first (skipped if there are none)
+    try {
+      await pool.query("DELETE FROM products WHERE store_id = $1", [id]);
+    } catch {}
+
+    const { rowCount } = await pool.query(
+      "DELETE FROM stores WHERE id = $1 AND owner_id = $2",
+      [id, user.id]
+    );
+
+    if (!rowCount) {
+      return NextResponse.json({ error: "Store not found." }, { status: 404 });
+    }
+
+    return NextResponse.json({ ok: true });
+  } catch {
     return NextResponse.json(
-      { error: "Could not delete store." },
+      { error: "Could not delete the business space." },
       { status: 500 }
     );
   }
