@@ -61,7 +61,7 @@ async function ServiceDetail({ params }: Props) {
     const { rows } = await pool.query(
       `SELECT id, name, price, image, days, time_from, time_to, variants
        FROM services
-       WHERE id = $1 AND store_id = $2`,
+             WHERE id = $1 AND store_id = $2 AND status = 'live'`,
       [serviceId, business.id]
     );
 

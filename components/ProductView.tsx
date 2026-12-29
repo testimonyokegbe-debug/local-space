@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { ArrowRight, FileText, Info, ShoppingCart } from "lucide-react";
 
 export type ViewVariant = {
@@ -23,6 +24,8 @@ export type ViewProduct = {
 };
 
 export default function ProductView({ product }: { product: ViewProduct }) {
+  const router = useRouter();
+  const pathname = usePathname();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [qty, setQty] = useState(1);
   const [notice, setNotice] = useState("");
@@ -49,22 +52,21 @@ export default function ProductView({ product }: { product: ViewProduct }) {
     setQty(Math.min(Math.max(1, next), Math.max(stock, 1)));
   };
 
+  // take the choice and quantity to the checkout page
+  const buyNow = () => {
+    const query = new URLSearchParams({ qty: String(qty) });
+    if (selected) query.set("variant", selected.id);
+    router.push(`${pathname}/checkout?${query}`);
+  };
+
   // stock badge next to the price
+  const amber = "border-amber-400/40 bg-amber-400/10 text-amber-300";
   const badge =
     stock === 0
-      ? {
-          label: "Out of stock",
-          className: "border-red-400/40 bg-red-400/10 text-red-300",
-        }
+      ? { label: "Out of stock", className: "border-red-400/40 bg-red-400/10 text-red-300" }
       : stock <= 5
-      ? {
-          label: `Low stock · ${stock} left`,
-          className: "border-amber-400/40 bg-amber-400/10 text-amber-300",
-        }
-      : {
-          label: "In stock",
-          className: "border-amber-400/40 bg-amber-400/10 text-amber-300",
-        };
+        ? { label: `Low stock · ${stock} left`, className: amber }
+        : { label: "In stock", className: amber };
 
   const card = "rounded-2xl border border-white/10 bg-[#1a1745]";
 
@@ -108,11 +110,7 @@ export default function ProductView({ product }: { product: ViewProduct }) {
                           ? "border-[#f59e0b]"
                           : "border-white/15 hover:border-[#f59e0b]/60"
                       }`}
-                      style={
-                        v.image
-                          ? { backgroundImage: `url(${v.image})` }
-                          : undefined
-                      }
+                      style={v.image ? { backgroundImage: `url(${v.image})` } : undefined}
                     >
                       {!v.image && v.name}
                     </button>
@@ -127,28 +125,21 @@ export default function ProductView({ product }: { product: ViewProduct }) {
         <div className={`${card} flex flex-col gap-5 p-6`}>
           <h1 className="text-3xl font-bold md:text-4xl">{product.name}</h1>
 
-          {/* Rating */}
           <div className="flex items-center gap-2 text-sm">
             <span className="tracking-wider text-white/20">★★★★★</span>
             <span className="text-neutral-400">No ratings yet</span>
           </div>
 
-          {/* Price + stock badge */}
           <div className="flex flex-wrap items-center gap-3">
-            <p className="text-3xl font-bold text-[#c4b5fd]">
-              ₦{price.toLocaleString()}
-            </p>
+            <p className="text-3xl font-bold text-[#c4b5fd]">₦{price.toLocaleString()}</p>
 
             {!needsPick && (
-              <span
-                className={`rounded-full border px-3 py-1 text-xs font-medium ${badge.className}`}
-              >
+              <span className={`rounded-full border px-3 py-1 text-xs font-medium ${badge.className}`}>
                 {badge.label}
               </span>
             )}
           </div>
 
-          {/* Quantity + Add to cart on the same line */}
           <div className="flex items-stretch gap-3">
             <div className="flex shrink-0 items-center rounded-xl border border-white/20 bg-white/5">
               <button
@@ -185,30 +176,23 @@ export default function ProductView({ product }: { product: ViewProduct }) {
             </button>
           </div>
 
-          {/* Buy now below, full width */}
           <button
             type="button"
             disabled={disabled}
-            onClick={() => setNotice("Checkout is coming soon.")}
+            onClick={buyNow}
             className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#c4b5fd]/30 bg-[#3b2f85] px-6 py-3 font-semibold text-white transition hover:bg-[#4a3da0] disabled:opacity-40"
           >
             Buy now
             <ArrowRight size={18} />
           </button>
 
-          {needsPick && (
-            <p className="text-sm text-amber-300">
-              Select a sub product to continue.
-            </p>
-          )}
-
+          {needsPick && <p className="text-sm text-amber-300">Select a sub product to continue.</p>}
           {soldOut && <p className="text-sm text-red-300">Out of stock.</p>}
-
           {notice && <p className="text-sm text-amber-300">{notice}</p>}
         </div>
       </div>
 
-      {/* Details + description box, full width, two columns when both exist */}
+      {/* Details + description box, two columns when both exist */}
       {(product.details || product.description) && (
         <div
           className={`${card} grid gap-8 p-6 ${

@@ -1,21 +1,28 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { Briefcase } from "lucide-react";
+import { MapPin } from "lucide-react";
 import { pool } from "@/lib/db";
 import ServiceNavbar from "@/components/ServiceNavbar";
 import ItemResultCard from "@/components/ItemResultCard";
 
-async function BusinessList({
-  searchParams,
-}: {
-  searchParams: Promise<{ q?: string }>;
-}) {
+type Params = Promise<{ q?: string }>;
+
+// the cheapest price of one service (sub services included)
+function lowestPrice(s: any): number | null {
+  const variants: any[] = Array.isArray(s.variants) ? s.variants : [];
+  const prices = (variants.length > 0 ? variants : [s])
+    .map((v) => Number(v.price || s.price))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  return prices.length > 0 ? Math.min(...prices) : null;
+}
+
+async function BusinessList({ searchParams }: { searchParams: Params }) {
   const { q: rawQ = "" } = await searchParams;
   const query = rawQ.trim();
   const term = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
 
-  // businesses: all of them, or only those whose name/category match
+  // all service businesses, or only those whose name/category match
   const { rows: businesses } = await pool.query(
     `SELECT id, name, category, logo_url, business_mode
      FROM stores
@@ -34,8 +41,20 @@ async function BusinessList({
          WHERE s.is_created = true
            AND (s.seller_type = 'service' OR s.business_mode = 'duo')
            AND i.name ILIKE $1
+           AND i.status = 'live'
          ORDER BY i.id DESC`,
         [term]
+      )
+    : { rows: [] as any[] };
+
+  // the live services of these businesses, for the card details
+  const { rows: services } = businesses.length
+    ? await pool.query(
+        `SELECT id, store_id, name, price, image, location, variants
+         FROM services
+         WHERE store_id = ANY($1) AND status = 'live'
+         ORDER BY created_at DESC`,
+        [businesses.map((b) => b.id)]
       )
     : { rows: [] as any[] };
 
@@ -51,86 +70,129 @@ async function BusinessList({
 
   return (
     <>
+      {businesses.length > 0 && (
+        <div className="mt-10 border-b border-white/10 text-sm">
+          <span className="inline-block border-b-2 border-[#f59e0b] pb-2 font-semibold text-[#f59e0b]">
+            All Services
+          </span>
+        </div>
+      )}
+
       {items.length > 0 && (
-        <section className="mt-10">
+        <section className="mt-8">
           <h2 className="text-xl font-semibold text-[#c4b5fd]">Services</h2>
           <div className="mt-4 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {items.map((i) => (
-              <ItemResultCard
-                key={i.id}
-                item={i}
-                href={`/Service/${i.store_id}`}
+              <ItemResultCard key={i.id} item={i} href={`/Service/${i.store_id}`} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Business cards */}
+      <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {businesses.map((b) => {
+          const mine = services.filter((s) => String(s.store_id) === String(b.id));
+          const cover = mine.find((s) => s.image)?.image;
+          const location = mine.find((s) => s.location)?.location;
+          const prices = mine
+            .map(lowestPrice)
+            .filter((n): n is number => n !== null);
+          const first = mine[0];
+
+          return (
+            <div
+              key={b.id}
+              className="flex flex-col overflow-hidden rounded-xl border border-white/10 bg-[#24215c]"
+            >
+              <div
+                className="h-32 bg-white/10 bg-cover bg-center"
+                style={cover ? { backgroundImage: `url(${cover})` } : undefined}
               />
-            ))}
-          </div>
-        </section>
-      )}
 
-      {businesses.length > 0 && (
-        <section className="mt-10">
-          {query && (
-            <h2 className="text-xl font-semibold text-[#c4b5fd]">
-              Businesses
-            </h2>
-          )}
-          <div className="mt-4 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {businesses.map((b) => (
-              <Link
-                key={b.id}
-                href={`/Service/${b.id}`}
-                className="flex flex-col gap-6 rounded-2xl bg-[#2e2a7a] p-4"
-              >
-                <div className="flex min-h-12 items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white">
-                      <Briefcase size={22} className="text-[#1e1b4b]" />
-                    </div>
-
-                    {b.business_mode === "duo" && (
-                      <span className="rounded-full border border-[#c4b5fd]/50 px-2.5 py-0.5 text-xs font-medium text-[#c4b5fd]">
-                        Duo
-                      </span>
-                    )}
-                  </div>
-
-                  {b.logo_url && (
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white">
-                      <Image
-                        src={b.logo_url}
-                        alt={b.name}
-                        width={48}
-                        height={48}
-                        className="h-full w-full object-cover"
-                      />
-                    </div>
+              <div className="relative flex flex-1 flex-col px-3 pb-3 pt-8">
+                {/* round logo sitting on the cover */}
+                <div className="absolute -top-6 left-3 flex h-12 w-12 items-center justify-center overflow-hidden rounded-full border-2 border-white bg-white text-lg font-bold text-[#1e1b4b]">
+                  {b.logo_url ? (
+                    <Image
+                      src={b.logo_url}
+                      alt={b.name}
+                      width={48}
+                      height={48}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    b.name.charAt(0).toUpperCase()
                   )}
                 </div>
 
-                <div className="flex items-center justify-between gap-3">
-                  <span className="min-w-0 truncate rounded-full bg-[#f59e0b] px-3 py-1 text-sm font-semibold text-[#1e1b4b]">
-                    {b.name}
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="font-semibold">{b.name}</h3>
+                  <span className="rounded-full bg-[#f59e0b]/15 px-2 py-0.5 text-[10px] font-medium text-[#f59e0b]">
+                    {b.business_mode === "duo" ? "Duo Business" : "Single Business"}
                   </span>
-
-                  {b.category && (
-                    <p className="min-w-0 truncate text-sm text-[#c4b5fd]">
-                      {b.category}
-                    </p>
-                  )}
                 </div>
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
+
+                {b.category && (
+                  <p className="mt-1 text-xs capitalize text-neutral-400">
+                    {b.category}
+                  </p>
+                )}
+
+                {location && (
+                  <p className="mt-1 flex items-center gap-1 text-xs text-neutral-400">
+                    <MapPin size={12} className="shrink-0" />
+                    {location}
+                  </p>
+                )}
+
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {mine.slice(0, 3).map((s) => (
+                    <span key={s.id} className="rounded bg-white/10 px-2 py-0.5 text-[11px]">
+                      {s.name}
+                    </span>
+                  ))}
+                </div>
+
+                <p className="mt-3 text-xs text-neutral-300">
+                  {prices.length > 0 ? (
+                    <>
+                      Services from{" "}
+                      <span className="text-sm font-bold text-white">
+                        ₦{Math.min(...prices).toLocaleString()}
+                      </span>
+                    </>
+                  ) : (
+                    "No services yet"
+                  )}
+                </p>
+
+                <div className="mt-auto flex gap-2 pt-3">
+                  {first && (
+                    <Link
+                      href={`/Service/${b.id}/service/${first.id}`}
+                      className="flex-1 rounded-md bg-[#f59e0b] py-1.5 text-center text-xs font-semibold text-[#1e1b4b] hover:bg-amber-400"
+                    >
+                      Book Service
+                    </Link>
+                  )}
+                  <Link
+                    href={`/Service/${b.id}`}
+                    className="flex-1 rounded-md border border-white/20 py-1.5 text-center text-xs font-semibold hover:bg-white/10"
+                  >
+                    View Services
+                  </Link>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </>
   );
 }
 
-export default function ServicePage({
-  searchParams,
-}: {
-  searchParams: Promise<{ q?: string }>;
-}) {
+export default function ServicePage({ searchParams }: { searchParams: Params }) {
   return (
     <>
       <ServiceNavbar />

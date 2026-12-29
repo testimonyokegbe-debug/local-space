@@ -1,58 +1,91 @@
 "use client";
 
-import { useState } from "react";
-import type { Dispatch, SetStateAction } from "react";
-import { Clock, MapPin, Phone, AtSign } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import PhoneInput from "react-phone-number-input";
 import "react-phone-number-input/style.css";
 import { emptyService } from "./types";
 import type { Service, ServiceForm, ServiceVariant } from "./types";
-import { Modal, inputClass, labelClass, fileClass } from "./ui";
+import { inputClass, labelClass, fileClass } from "./ui";
 import { validateImage } from "./useImagePreview";
 import { uploadImage } from "./uploadImage";
 
+const ZONES = [
+  ["city", "Within city"],
+  ["nationwide", "Nationwide (outside the city)"],
+] as const;
+
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-const money = (value: string | number) =>
-  `₦${Number(value).toLocaleString()}`;
+const card = "rounded-xl border border-white/10 bg-white/5 p-5";
 
-// the price a sub service really has (its own, or the service's)
-const effectivePrice = (v: ServiceVariant, servicePrice: string) =>
-  v.price !== "" ? Number(v.price) : Number(servicePrice);
+// "" = normal fixed price, anything else = price per that unit
+type SubService = ServiceVariant & { unit?: string };
 
-// "From ₦5,500" when there are sub services, otherwise the normal price
-const cardPrice = (s: { price: string; variants: ServiceVariant[] }) => {
-  if (s.variants?.length > 0) {
-    const min = Math.min(...s.variants.map((v) => effectivePrice(v, s.price)));
-    return `From ${money(min)}`;
-  }
-  return money(s.price);
-};
+const UNITS = ["hour", "day", "item", "kg", "person", "trip"];
 
-// "₦6,000–9,000" for ranges, otherwise "₦5,500"
-const subPrice = (v: ServiceVariant, servicePrice: string) => {
-  const from = effectivePrice(v, servicePrice);
-  return v.priceTo
-    ? `${money(from)}–${Number(v.priceTo).toLocaleString()}`
-    : money(from);
-};
+function UnitPicker({ value, onChange }: { value: string; onChange: (unit: string) => void }) {
+  const custom = value !== "" && !UNITS.includes(value);
 
-type Props = {
-  services: Service[];
-  setServices: Dispatch<SetStateAction<Service[]>>;
-};
+  return (
+    <div className="mt-2 flex flex-col gap-2">
+      <label className="flex cursor-pointer items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={value !== ""}
+          onChange={(e) => onChange(e.target.checked ? "hour" : "")}
+          className="h-4 w-4 accent-[#d4a63a]"
+        />
+        Charge by quantity
+      </label>
 
-export default function ServicesTab({ services, setServices }: Props) {
-  const [viewModal, setViewModal] = useState(false);
-  const [serviceModal, setServiceModal] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [fileKey, setFileKey] = useState(0);
+      {value !== "" && (
+        <>
+          <select
+            aria-label="Price is per"
+            value={custom ? "other" : value}
+            onChange={(e) => onChange(e.target.value)}
+            className={`${inputClass} [&>option]:text-black`}
+          >
+            {UNITS.map((u) => (
+              <option key={u} value={u}>
+                Per {u}
+              </option>
+            ))}
+            <option value="other">+ Add other</option>
+          </select>
+
+          {custom && (
+            <input
+              value={value === "other" ? "" : value}
+              onChange={(e) => onChange(e.target.value || "other")}
+              maxLength={20}
+              className={inputClass}
+              placeholder="Type your unit, e.g. yard"
+            />
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+export default function ServicesTab() {
+  const router = useRouter();
+  // /seller/services?edit=5 means we are editing service 5
+  const editingId = useSearchParams().get("edit");
+
   const [uploading, setUploading] = useState(false);
   const [uploadingSub, setUploadingSub] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [hasSubs, setHasSubs] = useState(false);
   const [sForm, setSForm] = useState<ServiceForm>({ ...emptyService });
   const [sError, setSError] = useState("");
+  const [unit, setUnit] = useState("");
+  // home service transport fare for each area (empty = not covered)
+  const [transport, setTransport] = useState<Record<string, string>>({});
+  // a published service stays locked until you press Edit
+  const [locked, setLocked] = useState(Boolean(editingId));
 
   const busy = uploading || uploadingSub !== null;
 
@@ -73,21 +106,19 @@ export default function ServicesTab({ services, setServices }: Props) {
   };
 
   // ----- sub services -----
-  const newSub = (): ServiceVariant => ({
+  const newSub = (): SubService => ({
     id: crypto.randomUUID(),
     name: "",
     price: "",
     priceTo: "",
+    unit: "",
     description: "",
     image: null,
   });
 
   const toggleHasSubs = (checked: boolean) => {
     setHasSubs(checked);
-    setSForm((prev) => ({
-      ...prev,
-      variants: checked ? [newSub()] : [],
-    }));
+    setSForm((prev) => ({ ...prev, variants: checked ? [newSub()] : [] }));
   };
 
   const addSub = () => {
@@ -96,7 +127,7 @@ export default function ServicesTab({ services, setServices }: Props) {
 
   const updateSub = (
     id: string,
-    field: "name" | "price" | "priceTo" | "description",
+    field: "name" | "price" | "description" | "unit",
     value: string
   ) => {
     setSForm((prev) => ({
@@ -177,42 +208,54 @@ export default function ServicesTab({ services, setServices }: Props) {
     }
   };
 
-  const openAdd = () => {
-    setSForm({ ...emptyService });
-    setHasSubs(false);
-    setSError("");
-    setFileKey((key) => key + 1);
-    setEditingId(null);
-    setServiceModal(true);
-  };
+  // load the service when editing
+  useEffect(() => {
+    // no id in the URL means a fresh, empty form
+    if (!editingId) {
+      setSForm({ ...emptyService });
+      setTransport({});
+      setUnit("");
+      setHasSubs(false);
+      setSError("");
+      setSaving(false);
+      setLocked(false);
+      return;
+    }
 
-  const openEdit = (service: Service) => {
-    setSForm({
-      name: service.name,
-      price: service.price,
-      availability: service.availability,
-      days: service.days ?? [],
-      timeFrom: service.timeFrom ?? "09:00",
-      timeTo: service.timeTo ?? "17:00",
-      phone: service.phone,
-      location: service.location,
-      social: service.social,
-      image: service.image,
-      variants: (service.variants ?? []).map((v) => ({
-        ...v,
-        description: v.description ?? "",
-        image: v.image ?? null,
-      })),
-    });
+    fetch(`/api/services/${editingId}`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error();
+        const service: Service & { status?: "draft" | "live" } = await res.json();
+        setLocked(service.status !== "draft");
 
-    setHasSubs((service.variants ?? []).length > 0);
-    setSError("");
-    setFileKey((key) => key + 1);
-    setEditingId(service.id);
-    setServiceModal(true);
-  };
+        setSForm({
+          name: service.name,
+          price: service.price,
+          availability: service.availability,
+          days: service.days ?? [],
+          timeFrom: service.timeFrom ?? "09:00",
+          timeTo: service.timeTo ?? "17:00",
+          phone: service.phone ?? "",
+          location: service.location,
+          social: service.social,
+          image: service.image,
+          variants: (service.variants ?? []).map((v) => ({
+            ...v,
+            description: v.description ?? "",
+            image: v.image ?? null,
+          })),
+        });
+        setHasSubs((service.variants ?? []).length > 0);
+        setUnit((service as { unit?: string }).unit ?? "");
+        const fares = (service as { transport?: Record<string, number> }).transport ?? {};
+        setTransport(
+          Object.fromEntries(Object.entries(fares).map(([k, v]) => [k, String(v)]))
+        );
+      })
+      .catch(() => setSError("Could not load this service."));
+  }, [editingId]);
 
-  const handleSave = async () => {
+  const handleSave = async (status: "draft" | "live") => {
     if (saving || busy) return;
 
     const name = sForm.name.trim();
@@ -225,7 +268,7 @@ export default function ServicesTab({ services, setServices }: Props) {
             ...v,
             name: v.name.trim(),
             price: v.price.trim(),
-            priceTo: v.priceTo.trim(),
+            priceTo: "",
             description: v.description.trim(),
           }))
       : [];
@@ -243,7 +286,10 @@ export default function ServicesTab({ services, setServices }: Props) {
       return;
     }
 
-    if (needsMainPrice && !priceOk) {
+    // a draft only needs a name
+    const publishing = status === "live";
+
+    if (publishing && needsMainPrice && !priceOk) {
       setSError(
         variants.length > 0
           ? "Enter the service price, or give every sub service its own price."
@@ -252,34 +298,31 @@ export default function ServicesTab({ services, setServices }: Props) {
       return;
     }
 
-    for (const v of variants) {
+    for (const v of publishing ? variants : []) {
       if (v.price !== "" && (!Number.isFinite(Number(v.price)) || Number(v.price) < 0)) {
         setSError(`Enter a valid price for "${v.name}".`);
         return;
       }
 
-      const from = v.price !== "" ? Number(v.price) : price;
-
-      if (
-        v.priceTo !== "" &&
-        (!Number.isFinite(Number(v.priceTo)) || Number(v.priceTo) < from)
-      ) {
-        setSError(`"Up to" price for "${v.name}" must be more than its price.`);
-        return;
-      }
     }
 
-    if (sForm.days.length === 0) {
+    const units = hasSubs ? variants.map((v) => (v as SubService).unit) : [unit];
+    if (publishing && units.includes("other")) {
+      setSError("Type your unit, or pick one from the list.");
+      return;
+    }
+
+    if (publishing && sForm.days.length === 0) {
       setSError("Pick at least one available day.");
       return;
     }
 
-    if (!sForm.timeFrom || !sForm.timeTo || sForm.timeFrom >= sForm.timeTo) {
+    if (publishing && (!sForm.timeFrom || !sForm.timeTo || sForm.timeFrom >= sForm.timeTo)) {
       setSError("End time must be after start time.");
       return;
     }
 
-    if (!sForm.phone.trim()) {
+    if (publishing && !sForm.phone.trim()) {
       setSError("Enter a contact number.");
       return;
     }
@@ -304,6 +347,9 @@ export default function ServicesTab({ services, setServices }: Props) {
             social: sForm.social.trim(),
             image: sForm.image,
             variants,
+            status,
+            transport,
+            unit: hasSubs ? "" : unit,
           }),
         }
       );
@@ -312,272 +358,36 @@ export default function ServicesTab({ services, setServices }: Props) {
 
       if (!res.ok) throw new Error(data.error || "Could not save service.");
 
-      const saved: Service = {
-        ...data,
-        price: data.price == null ? "" : String(data.price),
-        variants: data.variants ?? [],
-      };
+      if (status === "draft") {
+        setSaving(false);
+        router.push("/seller/catalogue?type=service");
+        return;
+      }
 
-      setServices((prev) =>
-        editingId
-          ? prev.map((service) => (service.id === editingId ? saved : service))
-          : [...prev, saved]
-      );
-
-      setServiceModal(false);
+      // published: stay on this page, locked
+      setLocked(true);
+      setSaving(false);
+      router.replace(`/seller/services?edit=${data.id}`, { scroll: false });
     } catch (err) {
       setSError(err instanceof Error ? err.message : "Something went wrong.");
-    } finally {
       setSaving(false);
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!window.confirm("Delete this service?")) return;
-
-    try {
-      const res = await fetch(`/api/services/${id}`, { method: "DELETE" });
-
-      if (!res.ok) throw new Error();
-
-      setServices((prev) => prev.filter((service) => service.id !== id));
-    } catch {
-      window.alert("Could not delete the service.");
-    }
-  };
-
   return (
-    <>
-      {/* Toolbar */}
-      {services.length > 0 && (
-        <div className="mb-6 flex justify-end">
-          <button
-            type="button"
-            onClick={openAdd}
-            className="rounded-full bg-[#d4a63a] px-5 py-2.5 text-sm font-semibold text-[#1e1b4b] transition hover:brightness-95"
-          >
-            + Add service
-          </button>
-        </div>
-      )}
+      <div>
+        <h2 className="text-xl font-bold">
+          {editingId ? "Edit service" : "Add new service"}
+        </h2>
+        <p className="mt-1 text-sm text-gray-300">
+          List your service, sub services, availability and contact details.
+        </p>
 
-      {/* List */}
-      {services.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-white/20 px-6 py-20 text-center">
-          <p className="text-lg font-semibold">No services yet</p>
-          <p className="mt-1 text-sm text-gray-300">
-            Add the services you offer to customers.
-          </p>
+        <fieldset disabled={locked} className="mt-5 grid items-start gap-4 lg:grid-cols-2 disabled:opacity-70">
+          {/* 1. Basic information */}
+          <section className={`${card} flex flex-col gap-4`}>
+            <h3 className="font-semibold">1. Basic information</h3>
 
-          <button
-            type="button"
-            onClick={openAdd}
-            className="mt-6 rounded-full bg-[#d4a63a] px-6 py-2.5 text-sm font-semibold text-[#1e1b4b] transition hover:brightness-95"
-          >
-            + Add service
-          </button>
-        </div>
-      ) : (
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {services.map((service) => (
-            <div
-              key={service.id}
-              className="flex flex-col overflow-hidden rounded-xl border border-white/10 bg-white/5"
-            >
-              <div
-                className="flex h-44 items-center justify-center bg-white/5 bg-cover bg-center text-sm text-gray-400"
-                style={
-                  service.image
-                    ? { backgroundImage: `url(${service.image})` }
-                    : undefined
-                }
-              >
-                {!service.image && "No image"}
-              </div>
-
-              <div className="flex flex-1 flex-col p-5">
-                <div className="flex items-start justify-between gap-3">
-                  <h3 className="font-semibold">{service.name}</h3>
-
-                  <p className="shrink-0 font-bold text-[#c4b5fd]">
-                    {cardPrice(service)}
-                  </p>
-                </div>
-
-                <span className="mt-2 flex items-center gap-1.5 self-start rounded-full bg-[#c4b5fd]/20 px-3 py-0.5 text-xs text-[#c4b5fd]">
-                  <Clock size={12} />
-                  {service.availability}
-                </span>
-
-                {service.variants?.length > 0 && (
-                  <ul className="mt-4 space-y-3">
-                    {service.variants.map((v) => (
-                      <li key={v.id} className="flex gap-3">
-                        {v.image && (
-                          <div
-                            role="img"
-                            aria-label={v.name}
-                            className="h-12 w-12 shrink-0 rounded-lg bg-cover bg-center"
-                            style={{ backgroundImage: `url(${v.image})` }}
-                          />
-                        )}
-
-                        <div className="min-w-0 flex-1">
-                          <div className="flex justify-between gap-3 text-sm text-gray-200">
-                            <span>{v.name}</span>
-                            <span className="shrink-0 text-[#c4b5fd]">
-                              {subPrice(v, service.price)}
-                            </span>
-                          </div>
-
-                          {v.description && (
-                            <p className="mt-0.5 text-xs text-gray-400">
-                              {v.description}
-                            </p>
-                          )}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-
-                <ul className="mt-4 flex-1 space-y-1.5 text-sm text-gray-300">
-                  <li className="flex items-center gap-2">
-                    <Phone size={14} className="shrink-0 text-gray-400" />
-                    {service.phone}
-                  </li>
-
-                  {service.location && (
-                    <li className="flex items-center gap-2">
-                      <MapPin size={14} className="shrink-0 text-gray-400" />
-                      {service.location}
-                    </li>
-                  )}
-
-                  {service.social && (
-                    <li className="flex items-center gap-2">
-                      <AtSign size={14} className="shrink-0 text-gray-400" />
-                      {service.social}
-                    </li>
-                  )}
-                </ul>
-
-                <div className="mt-5 flex gap-3">
-                  <button
-                    type="button"
-                    onClick={() => openEdit(service)}
-                    className="flex-1 rounded-full bg-[#c4b5fd] py-1.5 text-sm font-medium text-gray-900 transition hover:brightness-95"
-                  >
-                    Edit
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(service.id)}
-                    className="flex-1 rounded-full border border-red-400/40 py-1.5 text-sm font-medium text-red-300 transition hover:bg-red-500/10"
-                  >
-                    Delete
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* CATALOGUE MODAL */}
-      {viewModal && (
-        <Modal title="Catalogue" error="" onClose={() => setViewModal(false)}>
-          <div className="mt-5 flex flex-col gap-3">
-            {services.length === 0 && (
-              <p className="py-6 text-center text-sm text-gray-300">
-                No services yet.
-              </p>
-            )}
-
-            {services.map((service) => (
-              <div
-                key={service.id}
-                className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-3"
-              >
-                <div
-                  className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-white/10 bg-cover bg-center text-[10px] text-gray-400"
-                  style={
-                    service.image
-                      ? { backgroundImage: `url(${service.image})` }
-                      : undefined
-                  }
-                >
-                  {!service.image && "No image"}
-                </div>
-
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold">
-                    {service.name}
-                  </p>
-                  <p className="text-sm font-bold text-[#c4b5fd]">
-                    {cardPrice(service)}
-                  </p>
-                  <p className="truncate text-xs text-gray-300">
-                    {service.availability}
-                  </p>
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setViewModal(false);
-                      openEdit(service);
-                    }}
-                    className="rounded-full bg-[#c4b5fd] px-4 py-1 text-xs font-medium text-gray-900 transition hover:brightness-95"
-                  >
-                    Edit
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(service.id)}
-                    className="rounded-full border border-red-400/40 px-4 py-1 text-xs font-medium text-red-300 transition hover:bg-red-500/10"
-                  >
-                    Delete
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-6 flex gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                setViewModal(false);
-                openAdd();
-              }}
-              className="rounded-full bg-[#c4b5fd] px-6 py-2.5 text-sm font-medium text-gray-900 transition hover:brightness-95"
-            >
-              + Add service
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setViewModal(false)}
-              className="rounded-full border border-white/20 px-6 py-2.5 text-sm font-medium text-gray-200 transition hover:bg-white/10"
-            >
-              Close
-            </button>
-          </div>
-        </Modal>
-      )}
-
-      {/* ADD / EDIT MODAL */}
-      {serviceModal && (
-        <Modal
-          title={editingId ? "Edit service" : "Add service"}
-          error={sError}
-          onClose={() => setServiceModal(false)}
-        >
-          <div className="mt-5 flex flex-col gap-4">
             <div>
               <label className={labelClass}>Service name</label>
               <input
@@ -587,6 +397,27 @@ export default function ServicesTab({ services, setServices }: Props) {
                 className={inputClass}
                 placeholder="e.g. Lashes"
               />
+            </div>
+
+            <div>
+              <label className={labelClass}>Service image</label>
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className={fileClass}
+                onChange={handleImage}
+              />
+              <p className="mt-1 text-xs text-gray-400">
+                       {uploading ? "Uploading..." : "PNG, JPG or WEBP, up to 512KB."}
+              </p>
+              {sForm.image && (
+                <div
+                  role="img"
+                  aria-label="Service image preview"
+                  className="mt-3 h-24 w-24 rounded-lg bg-cover bg-center"
+                  style={{ backgroundImage: `url(${sForm.image})` }}
+                />
+              )}
             </div>
 
             <div>
@@ -606,53 +437,30 @@ export default function ServicesTab({ services, setServices }: Props) {
                   Used by any sub service that has no price of its own.
                 </p>
               )}
+              {!hasSubs && <UnitPicker value={unit} onChange={setUnit} />}
             </div>
+          </section>
 
-            <div>
-              <label className={labelClass}>Service image</label>
-              <input
-                key={fileKey}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                className={fileClass}
-                onChange={handleImage}
-              />
+          {/* 2. Sub services */}
+          <section className={`${card} flex flex-col gap-3`}>
+            <h3 className="font-semibold">2. Sub services</h3>
 
-              <p className="mt-1 text-xs text-gray-400">
-                {uploading ? "Uploading..." : "PNG, JPG or WEBP, up to 2 MB."}
-              </p>
-
-              {sForm.image && (
-                <div
-                  role="img"
-                  aria-label="Service image preview"
-                  className="mt-3 h-24 w-24 rounded-lg bg-cover bg-center"
-                  style={{ backgroundImage: `url(${sForm.image})` }}
-                />
-              )}
-            </div>
-
-            {/* Sub services (optional) */}
             <label className="flex cursor-pointer items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 checked={hasSubs}
                 onChange={(e) => toggleHasSubs(e.target.checked)}
-                className="h-4 w-4 accent-[#c4b5fd]"
+                className="h-4 w-4 accent-[#d4a63a]"
               />
               This service has sub services (e.g. types, styles, sizes)
             </label>
 
             {hasSubs && (
-              <div className="flex flex-col gap-3">
+              <>
                 {sForm.variants.map((v, i) => (
-                  <div
-                    key={v.id}
-                    className="rounded-xl border border-white/10 bg-white/5 p-4"
-                  >
-                    <div className="flex items-center justify-between">
-                      <p className="text-sm font-semibold">Sub service {i + 1}</p>
-
+                  <div key={v.id} className="rounded-lg border border-white/10 p-3">
+                    <div className="mb-2 flex justify-between text-sm">
+                      <p className="font-semibold">Sub service {i + 1}</p>
                       <button
                         type="button"
                         onClick={() => removeSub(v.id)}
@@ -662,81 +470,52 @@ export default function ServicesTab({ services, setServices }: Props) {
                       </button>
                     </div>
 
-                    <div className="mt-3">
-                      <label className={labelClass}>Name</label>
+                    <div className="flex flex-col gap-2">
                       <input
                         value={v.name}
                         onChange={(e) => updateSub(v.id, "name", e.target.value)}
                         className={inputClass}
-                        placeholder="e.g. Classic"
+                        placeholder="Name e.g. Classic"
                       />
-                    </div>
-
-                    <div className="mt-3">
-                      <label className={labelClass}>Description (optional)</label>
                       <textarea
                         value={v.description}
-                        onChange={(e) =>
-                          updateSub(v.id, "description", e.target.value)
-                        }
+                        onChange={(e) => updateSub(v.id, "description", e.target.value)}
                         rows={2}
                         className={inputClass}
-                        placeholder="What does this include?"
+                        placeholder="Description (optional)"
                       />
-                    </div>
 
-                    <div className="mt-3 grid grid-cols-2 gap-3">
-                      <div>
-                        <label className={labelClass}>Price (optional)</label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
-                          value={v.price}
-                          onChange={(e) => updateSub(v.id, "price", e.target.value)}
-                          className={inputClass}
-                          placeholder="Same as service"
-                        />
-                      </div>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={v.price}
+                        onChange={(e) => updateSub(v.id, "price", e.target.value)}
+                        className={inputClass}
+                        placeholder="Price (optional)"
+                      />
+                      <UnitPicker
+                        value={(v as SubService).unit ?? ""}
+                        onChange={(u) => updateSub(v.id, "unit", u)}
+                      />
 
-                      <div>
-                        <label className={labelClass}>Up to (optional)</label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
-                          value={v.priceTo}
-                          onChange={(e) => updateSub(v.id, "priceTo", e.target.value)}
-                          className={inputClass}
-                          placeholder="e.g. 9000"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="mt-3">
-                      <label className={labelClass}>Sub service picture</label>
                       <input
                         type="file"
                         accept="image/png,image/jpeg,image/webp"
                         className={fileClass}
                         onChange={(e) => handleSubImage(v.id, e)}
                       />
-
-                      <p className="mt-1 text-xs text-gray-400">
-                        {uploadingSub === v.id
-                          ? "Uploading..."
-                          : "PNG, JPG or WEBP, up to 2 MB."}
-                      </p>
-
+                      {uploadingSub === v.id && (
+                        <p className="text-xs text-gray-400">Uploading...</p>
+                      )}
                       {v.image && (
-                        <div className="mt-3 flex items-end gap-3">
+                        <div className="flex items-end gap-3">
                           <div
                             role="img"
                             aria-label="Sub service picture preview"
-                            className="h-20 w-20 rounded-lg bg-cover bg-center"
+                            className="h-16 w-16 rounded-lg bg-cover bg-center"
                             style={{ backgroundImage: `url(${v.image})` }}
                           />
-
                           <button
                             type="button"
                             onClick={() => setSubImage(v.id, null)}
@@ -753,58 +532,62 @@ export default function ServicesTab({ services, setServices }: Props) {
                 <button
                   type="button"
                   onClick={addSub}
-                  className="self-start rounded-full border border-white/20 px-4 py-1.5 text-sm text-gray-200 transition hover:bg-white/10"
+                  className="rounded-lg border border-dashed border-white/20 py-2 text-sm text-gray-200 hover:bg-white/10"
                 >
-                  + Add another sub service
+                  + Add sub service
                 </button>
-              </div>
+              </>
             )}
+          </section>
 
-            <div>
-              <label className={labelClass}>Available days</label>
-              <div className="flex flex-wrap gap-2">
-                {DAYS.map((day) => (
-                  <button
-                    key={day}
-                    type="button"
-                    onClick={() => toggleDay(day)}
-                    className={`rounded-full border px-3 py-1 text-sm transition ${
-                      sForm.days.includes(day)
-                        ? "border-[#c4b5fd] bg-[#c4b5fd] text-gray-900"
-                        : "border-white/20 text-gray-300 hover:bg-white/10"
-                    }`}
-                  >
-                    {day}
-                  </button>
-                ))}
-              </div>
+          {/* 3. Availability */}
+          <section className={card}>
+            <h3 className="mb-3 font-semibold">3. Availability and working hours</h3>
 
-              <div className="mt-3 grid grid-cols-2 gap-4">
-                <div>
-                  <label className="text-xs text-gray-400">From</label>
-                  <input
-                    type="time"
-                    name="timeFrom"
-                    value={sForm.timeFrom}
-                    onChange={handleChange}
-                    className={inputClass}
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs text-gray-400">To</label>
-                  <input
-                    type="time"
-                    name="timeTo"
-                    value={sForm.timeTo}
-                    onChange={handleChange}
-                    className={inputClass}
-                  />
-                </div>
-              </div>
+            <div className="flex flex-wrap gap-2">
+              {DAYS.map((day) => (
+                <button
+                  key={day}
+                  type="button"
+                  onClick={() => toggleDay(day)}
+                  className={`rounded-full border px-3 py-1 text-sm ${
+                    sForm.days.includes(day)
+                      ? "border-[#d4a63a] bg-[#d4a63a] text-[#1e1b4b]"
+                      : "border-white/20 text-gray-300"
+                  }`}
+                >
+                  {day}
+                </button>
+              ))}
             </div>
 
-            <p className="mt-2 text-sm font-semibold text-[#c4b5fd]">Contact</p>
+            <div className="mt-3 grid grid-cols-2 gap-4">
+              <div>
+                <label className="text-xs text-gray-400">From</label>
+                <input
+                  type="time"
+                  name="timeFrom"
+                  value={sForm.timeFrom}
+                  onChange={handleChange}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className="text-xs text-gray-400">To</label>
+                <input
+                  type="time"
+                  name="timeTo"
+                  value={sForm.timeTo}
+                  onChange={handleChange}
+                  className={inputClass}
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* 4. Contact */}
+          <section className={`${card} flex flex-col gap-4`}>
+            <h3 className="font-semibold">4. Contact</h3>
 
             <div>
               <label className={labelClass}>Phone number *</label>
@@ -840,28 +623,64 @@ export default function ServicesTab({ services, setServices }: Props) {
                 placeholder="@yourhandle"
               />
             </div>
-          </div>
+          </section>
+          {/* 5. Transport fare */}
+          <section className={`${card} lg:col-span-2`}>
+            <h3 className="font-semibold">5. Home service transport fare (₦)</h3>
+            <p className="mb-3 mt-1 text-xs text-gray-400">
+              Only if you go to the customer. Leave an area empty if you don&apos;t cover it.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {ZONES.map(([key, label]) => (
+                <div key={key}>
+                  <label className={labelClass}>{label}</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={transport[key] ?? ""}
+                    onChange={(e) => setTransport((prev) => ({ ...prev, [key]: e.target.value }))}
+                    className={inputClass}
+                    placeholder="e.g. 2000"
+                  />
+                </div>
+              ))}
+            </div>
+          </section>
+        </fieldset>
 
-          <div className="mt-6 flex gap-3">
+        {sError && <p className="mt-4 text-sm text-red-300">{sError}</p>}
+
+        <div className="mt-4 flex justify-end gap-3">
+          {locked ? (
             <button
               type="button"
-              onClick={handleSave}
-              disabled={saving || busy}
-              className="rounded-full bg-[#c4b5fd] px-6 py-2.5 font-medium text-gray-900 transition hover:brightness-95 disabled:opacity-60"
+              onClick={() => setLocked(false)}
+              className="rounded-lg bg-[#c4b5fd] px-6 py-2 text-sm font-semibold text-gray-900 hover:brightness-95"
             >
-              {saving ? "Saving..." : editingId ? "Save changes" : "Add service"}
+              Edit
             </button>
-
-            <button
-              type="button"
-              onClick={() => setServiceModal(false)}
-              className="rounded-full border border-white/20 px-6 py-2.5 font-medium text-gray-200 transition hover:bg-white/10"
-            >
-              Cancel
-            </button>
-          </div>
-        </Modal>
-      )}
-    </>
-  );
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => handleSave("draft")}
+                disabled={saving || busy}
+                className="rounded-lg border border-white/20 px-5 py-2 text-sm text-gray-200 hover:bg-white/10 disabled:opacity-60"
+              >
+                Save to draft
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSave("live")}
+                disabled={saving || busy}
+                className="rounded-lg bg-[#d4a63a] px-5 py-2 text-sm font-semibold text-[#1e1b4b] disabled:opacity-60"
+              >
+                {saving ? "Saving..." : "Publish live"}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    );
 }

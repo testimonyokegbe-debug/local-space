@@ -1,9 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
 import { Suspense } from "react";
-import { assets } from "@/lib/assets";
+import { Store } from "lucide-react";
 import SearchBar from "@/components/SearchBar";
 
 function NavbarContent() {
@@ -29,9 +28,7 @@ function NavbarContent() {
         <Link href="/customer" className="text-amber-500 hover:text-amber-400">
           Home
         </Link>
-        <Link href="/store/cart" aria-label="Cart">
-          <Image src={assets.cart} alt="Cart" width={26} height={26} />
-        </Link>
+                <Store size={26} className="text-amber-500" aria-hidden="true" />
       </div>
     </nav>
   );

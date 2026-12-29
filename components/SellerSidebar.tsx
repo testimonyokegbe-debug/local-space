@@ -75,6 +75,12 @@ export default function SellerSidebar() {
       show: !!current,
     },
     {
+      href: `/seller/bookings?type=${side}`,
+      label: "Bookings & Orders",
+      match: "/seller/bookings",
+      show: !!current,
+    },
+    {
       href: pathFor(primaryType),
       label: `Go to ${primaryType}`,
       match: pathFor(primaryType),

@@ -19,7 +19,7 @@ export default function CustomerMainPage() {
         <div className="absolute inset-0 bg-black/35" />
 
         <div className="relative mx-auto max-w-6xl px-6 pb-16 pt-36">
-          <Greeting name="Testimony" />
+          <Greeting />
 
           <div id="market" className="mt-10 scroll-mt-24">
             <MarketPlace />

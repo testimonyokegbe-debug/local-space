@@ -12,10 +12,11 @@ import type { Country } from "react-phone-number-input";
 import "react-phone-number-input/style.css";
 import { categories, emptyBusiness } from "./types";
 import type { Business } from "./types";
-import { inputClass, labelClass, fileClass } from "./ui";
+import { inputClass, labelClass } from "./ui";
 import { validateImage } from "./useImagePreview";
 import { uploadImage } from "./uploadImage";
 import { createClient } from "../../lib/supabase/client";
+import BankSelect from "./BankSelect";
 
 // The Products/Services tabs read this to know which store is active
 const STORE_KEY = "localspace_store_id";
@@ -61,13 +62,18 @@ function BusinessTabInner({ onNameChange }: Props) {
   const [justCreated, setJustCreated] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [storeId, setStoreId] = useState<string | null>(null);
   const [isCreated, setIsCreated] = useState(false);
   const [businessMode, setBusinessMode] = useState<"single" | "duo">("single");
   const [locked, setLocked] = useState(false);
   const [fileKey, setFileKey] = useState(0);
+  const [accountName, setAccountName] = useState("");
 
   const accountEmail = useRef("");
+  // true while the seller is editing, so a late reload can't lock the form
+  const editing = useRef(false);
+  const lastType = useRef(typeParam);
 
   // Username and email come from the logged-in account
   useEffect(() => {
@@ -76,9 +82,7 @@ function BusinessTabInner({ onNameChange }: Props) {
       const u = data.user;
       if (!u) return;
       accountEmail.current = u.email ?? "";
-      setUsername(
-        u.user_metadata?.full_name ?? u.email?.split("@")[0] ?? ""
-      );
+      setUsername(u.user_metadata?.full_name ?? u.email?.split("@")[0] ?? "");
       setBusiness((prev) => ({ ...prev, email: prev.email || (u.email ?? "") }));
     });
   }, []);
@@ -89,14 +93,26 @@ function BusinessTabInner({ onNameChange }: Props) {
     const wanted =
       typeParam === "store" || typeParam === "service" ? typeParam : null;
 
+    if (lastType.current !== typeParam) {
+      lastType.current = typeParam;
+      editing.current = false;
+      setLoading(true);
+    }
+
+    if (editing.current) return;
+
     setSaved(false);
     setJustCreated(false);
     setError("");
+    setAccountName("");
 
     fetch("/api/stores/me")
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => {
+        if (!res.ok) throw new Error();
+        return res.json();
+      })
       .then((data) => {
-        if (cancelled) return;
+        if (cancelled || editing.current) return;
 
         const list: any[] = data?.businesses ?? [];
         const match = wanted
@@ -142,8 +158,15 @@ function BusinessTabInner({ onNameChange }: Props) {
           setBusiness({ ...emptyBusiness, email: accountEmail.current });
           onNameChange?.("");
         }
+
+        setLoading(false);
       })
-      .catch(() => {});
+      // stays disabled, so a failed load can't create a second business
+      .catch(() => {
+        if (!cancelled) {
+          setError("Could not load your business. Refresh the page.");
+        }
+      });
 
     return () => {
       cancelled = true;
@@ -269,7 +292,9 @@ function BusinessTabInner({ onNameChange }: Props) {
         } catch {}
       }
 
+      editing.current = false;
       setJustCreated(false);
+      setAccountName(data.accountName ?? "");
       setSaved(true);
       setLocked(true);
     } catch (err) {
@@ -317,7 +342,9 @@ function BusinessTabInner({ onNameChange }: Props) {
             Business information
           </h1>
           <p className="mt-1 text-sm text-gray-300">
-            {isCreated
+            {loading
+              ? "Loading your business..."
+              : isCreated
               ? "Edit your business information"
               : "Register your business here"}
           </p>
@@ -354,6 +381,9 @@ function BusinessTabInner({ onNameChange }: Props) {
               : isCreated
               ? "Business information saved."
               : "Information saved. Now click Create business space."}
+            {accountName && (
+              <p>Account name: {accountName}. Edit if this isn&apos;t you.</p>
+            )}
           </div>
         )}
 
@@ -367,7 +397,7 @@ function BusinessTabInner({ onNameChange }: Props) {
         )}
 
         <fieldset
-          disabled={locked}
+          disabled={locked || loading}
           className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0 disabled:opacity-70"
         >
           <label className={labelClass}>Business logo</label>
@@ -470,8 +500,8 @@ function BusinessTabInner({ onNameChange }: Props) {
             </div>
 
             <p className="mt-1 text-xs text-gray-400">
-              Choose what you offer. This can't be changed after your business
-              space is created.
+              Choose what you offer. This can&apos;t be changed after your
+              business space is created.
             </p>
           </div>
 
@@ -651,12 +681,10 @@ function BusinessTabInner({ onNameChange }: Props) {
           <div className="grid gap-5 md:grid-cols-2">
             <div>
               <label className={labelClass}>Business bank name</label>
-              <input
-                name="bankName"
+              <BankSelect
                 value={business.bankName}
                 onChange={handleChange}
                 className={inputClass}
-                placeholder="e.g. GTBank"
               />
             </div>
 
@@ -679,7 +707,9 @@ function BusinessTabInner({ onNameChange }: Props) {
           <button
             type="button"
             onClick={handleCreate}
-            disabled={isCreated || !storeId || !locked || saving || uploading}
+            disabled={
+              loading || isCreated || !storeId || !locked || saving || uploading
+            }
             className="rounded-full bg-[#d4a63a] px-6 py-2.5 font-semibold text-[#1e1b4b] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {saving && !isCreated && locked
@@ -689,21 +719,28 @@ function BusinessTabInner({ onNameChange }: Props) {
 
           {locked ? (
             <button
+              key="edit"
               type="button"
               onClick={() => {
+                editing.current = true;
                 setLocked(false);
                 setSaved(false);
               }}
-              disabled={saving}
+              disabled={saving || loading}
               className="rounded-full bg-[#d4a63a] px-6 py-2.5 font-semibold text-[#1e1b4b] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
             >
               Edit business information
             </button>
           ) : (
             <button
+              key="save"
               type="button"
-              onClick={handleSave}
-              disabled={saving || uploading}
+              onClick={(e) => {
+                // ignore the second click of a double-click on Edit
+                if (e.detail > 1) return;
+                handleSave();
+              }}
+              disabled={saving || uploading || loading}
               className="rounded-full bg-[#d4a63a] px-6 py-2.5 font-semibold text-[#1e1b4b] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {saving ? "Saving..." : "Save business information"}

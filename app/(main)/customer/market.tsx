@@ -1,9 +1,9 @@
-import Image from "next/image";
 import Link from "next/link";
+import { BriefcaseBusiness, Store, ShoppingBag } from "lucide-react";
 
 const categories = [
-  { label: "Service", icon: "/images/service.svg", href: "/Service" },
-  { label: "Store", icon: "/images/store.svg", href: "/store" },
+  { label: "Service", text: "Book trusted local help", Icon: BriefcaseBusiness, href: "/Service" },
+  { label: "Store", text: "Shop from local sellers", Icon: Store, href: "/store" },
 ];
 
 export default function MarketPlace() {
@@ -16,7 +16,7 @@ export default function MarketPlace() {
         <h2 className="flex-1 text-center text-xl font-bold text-neutral-900 sm:text-2xl">
           Explore Market Place
         </h2>
-        <Image src="/images/market.svg" alt="" width={28} height={28} />
+        <ShoppingBag className="h-7 w-7 text-neutral-900" />
       </header>
 
       <div className="px-4 pb-10 pt-8 text-center sm:px-6 sm:pb-14 sm:pt-10">
@@ -26,23 +26,18 @@ export default function MarketPlace() {
 
         {/* two columns on phones, original centered row from 640px up */}
         <div className="mt-8 grid grid-cols-2 gap-3 sm:mt-10 sm:flex sm:flex-wrap sm:items-center sm:justify-center sm:gap-6">
-          {categories.map((c) => (
+          {categories.map(({ label, text, Icon, href }) => (
             <Link
-              key={c.label}
-              href={c.href}
-              className="flex h-40 w-full flex-col items-center justify-center gap-3 rounded-2xl border border-white/15 bg-[#332d83]/70 shadow-lg backdrop-blur-sm transition-shadow hover:shadow-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f59e0b] sm:h-52 sm:w-60 sm:gap-5"
+              key={label}
+              href={href}
+              className="flex min-h-44 w-full flex-col items-center justify-center gap-3 rounded-2xl border border-white/15 bg-[#332d83]/70 p-3 shadow-lg backdrop-blur-sm transition-shadow hover:shadow-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f59e0b] sm:h-56 sm:w-60 sm:gap-4"
             >
               <span className="flex h-16 w-16 items-center justify-center rounded-xl bg-white sm:h-24 sm:w-24">
-                <Image
-                  src={c.icon}
-                  alt=""
-                  width={48}
-                  height={48}
-                  className="h-8 w-8 sm:h-12 sm:w-12"
-                />
+                <Icon className="h-8 w-8 text-[#1e1b4b] sm:h-12 sm:w-12" strokeWidth={1.75} />
               </span>
-              <span className="text-base font-bold text-white sm:text-xl">
-                {c.label}
+              <span>
+                <span className="block text-base font-bold text-white sm:text-xl">{label}</span>
+                <span className="mt-1 block text-xs text-white/75">{text}</span>
               </span>
             </Link>
           ))}

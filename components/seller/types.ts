@@ -57,14 +57,33 @@ export type Business = {
 };
 
 export const categories = [
-  "Cleaning",
-  "Plumbing",
-  "Electrical",
-  "Beauty",
-  "Fashion",
-  "Food",
-  "Repairs",
-  "Other",
+   "Electronics & Gadgets",
+  "Tech & IT Services",
+  "Phones & Accessories",
+  "Fashion & Clothing",
+  "Shoes & Bags",
+  "Jewellery & Accessories",
+  "Beauty & Personal Care",
+  "Health & Wellness",
+  "Food & Drinks",
+  "Groceries",
+  "Home & Kitchen",
+  "Furniture & Decor",
+  "Appliances",
+  "Baby & Kids",
+  "Sports & Fitness",
+  "Books & Stationery",
+  "Automotive",
+  "Building Materials & Hardware",
+  "Agriculture",
+  "Arts & Crafts",
+  "Pets",
+  "Cleaning Services",
+  "Repairs & Maintenance",
+  "Events & Photography",
+  "Education & Training",
+  "Logistics & Delivery",
+  "others"
 ];
 
 export const emptyService: ServiceForm = {
