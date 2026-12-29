@@ -1,51 +1,35 @@
+// Replace: app/(main)/store/[id]/product/[productId]/page.tsx
 import { Suspense } from "react";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { pool } from "@/lib/db";
-import ProductView from "@/components/ProductView";
-import type { ViewProduct } from "@/components/ProductView";
+import CheckoutView from "@/components/CheckoutView";
 
 type Props = { params: Promise<{ id: string; productId: string }> };
 
-async function ProductDetail({ params }: Props) {
+async function ProductCheckout({ params }: Props) {
   const { id, productId } = await params;
 
-  let store: { id: number } | undefined;
+  const { rows } = await pool.query(
+    `SELECT id, name, price, quantity, image, details, description, delivery
+     FROM products
+     WHERE id = $1 AND store_id = $2`,
+    [productId, id]
+  );
+  const p = rows[0];
+  if (!p) notFound();
 
-  try {
-    const { rows } = await pool.query("SELECT id FROM stores WHERE id = $1", [
-      id,
-    ]);
-    store = rows[0];
-  } catch {
-    store = undefined;
-  }
+  const { rows: variants } = await pool.query(
+    `SELECT id, name, price, quantity, image
+     FROM product_variants
+     WHERE product_id = $1
+     ORDER BY position, created_at`,
+    [p.id]
+  );
 
-  if (!store) notFound();
-
-  let product: ViewProduct | undefined;
-
-  try {
-    const { rows } = await pool.query(
-      `SELECT id, name, price, quantity, image, details, description
-       FROM products
-       WHERE id = $1 AND store_id = $2`,
-      [productId, store.id]
-    );
-
-    const p = rows[0];
-
-    if (p) {
-      const { rows: variantRows } = await pool.query(
-        `SELECT id, name, price, quantity, image
-         FROM product_variants
-         WHERE product_id = $1
-         ORDER BY position, created_at`,
-        [p.id]
-      );
-
-      // Postgres sends price back as text, so convert it to a number
-      product = {
+  return (
+    <CheckoutView
+      storeId={id}
+      product={{
         id: p.id,
         name: p.name,
         price: Number(p.price),
@@ -53,50 +37,23 @@ async function ProductDetail({ params }: Props) {
         image: p.image,
         details: p.details ?? "",
         description: p.description ?? "",
-        variants: variantRows.map((v) => ({
-          id: v.id,
-          name: v.name,
-          price: v.price === null ? null : Number(v.price),
-          quantity: v.quantity,
-          image: v.image,
-        })),
-      };
-    }
-  } catch {
-    // a bad product id format lands here and shows the 404 page
-    product = undefined;
-  }
-
-  if (!product) notFound();
-
-  return (
-    <main className="min-h-screen px-6 py-8 text-white">
-      <div className="mx-auto max-w-6xl">
-        {/* Back to the store */}
-        <Link
-          href={`/store/${store.id}`}
-          className="inline-flex items-center gap-2 rounded-lg border border-[#f59e0b]/40 bg-[#1e1b4b] px-4 py-2 text-sm font-medium text-[#f59e0b] transition hover:bg-[#2e2a7a]"
-        >
-          <span aria-hidden="true">←</span>
-          Back to Store
-        </Link>
-
-        <div className="mt-6">
-          <ProductView product={product} />
-        </div>
-      </div>
-    </main>
+        delivery: p.delivery ?? {},
+      }}
+      variants={variants.map((v) => ({
+        id: v.id,
+        name: v.name,
+        price: v.price === null ? null : Number(v.price),
+        quantity: v.quantity,
+        image: v.image,
+      }))}
+    />
   );
 }
 
 export default function ProductPage({ params }: Props) {
   return (
-    <Suspense
-      fallback={
-        <p className="mt-12 text-center text-neutral-400">Loading product...</p>
-      }
-    >
-      <ProductDetail params={params} />
+    <Suspense fallback={<p className="mt-12 text-center text-neutral-400">Loading...</p>}>
+      <ProductCheckout params={params} />
     </Suspense>
   );
 }

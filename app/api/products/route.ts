@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { PoolClient } from "pg";
 import { pool } from "../../../lib/db";
+import { ownsStore } from "../../../lib/owner";
 
 type Row = {
   id: string;
@@ -11,6 +12,9 @@ type Row = {
   image: string | null;
   details: string | null;
   description: string | null;
+  status: string;
+  extra_images: string[] | null;
+  delivery: Record<string, unknown> | null;
 };
 
 type VariantRow = {
@@ -20,6 +24,9 @@ type VariantRow = {
   price: string | null;
   quantity: number;
   image: string | null;
+  compare_at: string | null;
+  weight: string | null;
+  attributes: Record<string, string> | null;
 };
 
 type VariantInput = {
@@ -27,6 +34,9 @@ type VariantInput = {
   price: number | null;
   quantity: number;
   image: string | null;
+  compareAt: number | null;
+  weight: string | null;
+  attributes: Record<string, string>;
 };
 
 // variants go back to the frontend with price/quantity as text,
@@ -37,6 +47,9 @@ const toVariant = (r: VariantRow) => ({
   price: r.price === null ? "" : String(Number(r.price)),
   quantity: String(r.quantity),
   image: r.image,
+  compareAt: r.compare_at === null ? "" : String(Number(r.compare_at)),
+  weight: r.weight ?? "",
+  attributes: r.attributes ?? {},
 });
 
 // Postgres sends NUMERIC back as text, so convert price to a number
@@ -49,6 +62,9 @@ const toProduct = (r: Row, variants: VariantRow[]) => ({
   image: r.image,
   details: r.details ?? "",
   description: r.description ?? "",
+  status: r.status,
+  extraImages: r.extra_images ?? [],
+  delivery: r.delivery ?? {},
   variants: variants.map(toVariant),
 });
 
@@ -56,6 +72,9 @@ const errCode = (err: unknown) => (err as { code?: string } | null)?.code;
 
 const badRequest = (message: string) =>
   NextResponse.json({ error: message }, { status: 400 });
+
+const notAllowed = () =>
+  NextResponse.json({ error: "You can't change this store." }, { status: 403 });
 
 // loads the sub products for a list of products in one query
 const attachVariants = async (rows: Row[]) => {
@@ -76,13 +95,47 @@ const attachVariants = async (rows: Row[]) => {
   );
 };
 
+// an empty box becomes null, anything else becomes a number
+const optionalNumber = (value: unknown) =>
+  value === null || value === undefined || String(value).trim() === ""
+    ? null
+    : Number(value);
+
+const isBadNumber = (n: number | null) =>
+  n !== null && (!Number.isFinite(n) || n < 0);
+
+// colour, size, scent and the seller's own type, as { name: value }
+const parseAttributes = (input: unknown): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(input && typeof input === "object" ? input : {})
+      .slice(0, 6)
+      .map(([key, value]) => [key.slice(0, 40), String(value ?? "").trim().slice(0, 100)])
+      .filter(([, value]) => value)
+  );
+
+// delivery fees the seller set; an empty box becomes null
+const parseDelivery = (input: unknown) => {
+  const d = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const fee = (value: unknown) => {
+    const n = optionalNumber(value);
+    return isBadNumber(n) ? null : n;
+  };
+
+  return {
+    local: fee(d.local),
+    outskirts: fee(d.outskirts),
+    interstate: fee(d.interstate),
+    pickup: d.pickup === true,
+  };
+};
+
 // checks the sub products array sent by the seller form
 const parseVariants = (
   input: unknown
 ): { variants: VariantInput[] } | { error: string } => {
   if (!Array.isArray(input)) return { error: "Invalid sub products." };
 
-  if (input.length > 50) return { error: "Too many sub products (max 50)." };
+  if (input.length > 100) return { error: "Too many sub products (max 100)." };
 
   const variants: VariantInput[] = [];
 
@@ -98,14 +151,15 @@ const parseVariants = (
       return { error: `Enter a valid stock number for "${name}".` };
     }
 
-    let price: number | null = null;
+    const price = optionalNumber(v.price);
+    const compareAt = optionalNumber(v.compareAt);
 
-    if (v.price !== null && v.price !== undefined && String(v.price).trim() !== "") {
-      price = Number(v.price);
+    if (isBadNumber(price)) {
+      return { error: `Enter a valid price for "${name}".` };
+    }
 
-      if (!Number.isFinite(price) || price < 0) {
-        return { error: `Enter a valid price for "${name}".` };
-      }
+    if (isBadNumber(compareAt)) {
+      return { error: `Enter a valid compare-at price for "${name}".` };
     }
 
     variants.push({
@@ -113,6 +167,9 @@ const parseVariants = (
       price,
       quantity,
       image: v.image ? String(v.image) : null,
+      compareAt,
+      weight: String(v.weight ?? "").trim() || null,
+      attributes: parseAttributes(v.attributes),
     });
   }
 
@@ -129,25 +186,35 @@ const insertVariants = async (
 
     await client.query(
       `INSERT INTO product_variants
-         (product_id, name, price, quantity, image, position)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [productId, v.name, v.price, v.quantity, v.image, i]
+         (product_id, name, price, quantity, image, position, compare_at, weight, attributes)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [productId, v.name, v.price, v.quantity, v.image, i, v.compareAt, v.weight, JSON.stringify(v.attributes)]
     );
   }
 };
 
-// GET /api/products           -> all products
-// GET /api/products?storeId=3 -> only that store's products
+// GET /api/products                            -> all live products
+// GET /api/products?storeId=3                  -> that store's live products
+// GET /api/products?storeId=3&includeDrafts=1  -> live and drafts (catalogue)
 export async function GET(req: Request) {
-  const storeId = new URL(req.url).searchParams.get("storeId");
+  const params = new URL(req.url).searchParams;
+  const storeId = params.get("storeId");
 
   try {
+    // only the store's owner gets to see its drafts
+    const includeDrafts =
+      params.get("includeDrafts") === "1" && (await ownsStore(storeId));
+
     const { rows } = storeId
       ? await pool.query(
-          "SELECT * FROM products WHERE store_id = $1 ORDER BY created_at DESC",
-          [storeId]
+          `SELECT * FROM products
+           WHERE store_id = $1 AND (status = 'live' OR $2::boolean)
+           ORDER BY created_at DESC`,
+          [storeId, includeDrafts]
         )
-      : await pool.query("SELECT * FROM products ORDER BY created_at DESC");
+      : await pool.query(
+          "SELECT * FROM products WHERE status = 'live' ORDER BY created_at DESC"
+        );
 
     return NextResponse.json(await attachVariants(rows as Row[]));
   } catch (err) {
@@ -162,17 +229,24 @@ export async function GET(req: Request) {
   }
 }
 
-// POST /api/products -> add a product (with its sub products)
+// POST /api/products -> add a product or a draft (with its sub products)
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
 
   if (!body) return badRequest("Invalid request.");
 
-  const name = String(body.name ?? "").trim();
-  const price = Number(body.price);
-  let quantity = Number(body.quantity);
+  const status = body.status === "draft" ? "draft" : "live";
+  // a draft can be unfinished, so it gets a placeholder name
+  const name =
+    String(body.name ?? "").trim() ||
+    (status === "draft" ? "Untitled product" : "");
+  const price = Number(body.price ?? 0);
+  let quantity = Number(body.quantity ?? 0);
   const details = String(body.details ?? "").trim();
   const description = String(body.description ?? "").trim();
+  const extraImages = Array.isArray(body.extraImages)
+    ? body.extraImages.map(String).slice(0, 7)
+    : [];
 
   if (!name) return badRequest("Enter the product name.");
 
@@ -197,14 +271,10 @@ export async function POST(req: Request) {
     return badRequest("Enter a valid quantity (whole number).");
   }
 
-  // store_id is optional for now; it becomes required once the seller page sends it
-  let storeId: number | null = null;
+  // you can only add products to your own store
+  if (!(await ownsStore(body.store_id))) return notAllowed();
 
-  if (body.store_id != null && body.store_id !== "") {
-    storeId = Number(body.store_id);
-
-    if (!Number.isSafeInteger(storeId)) return badRequest("Invalid store.");
-  }
+  const storeId = Number(body.store_id);
 
   const client = await pool.connect();
 
@@ -213,8 +283,9 @@ export async function POST(req: Request) {
 
     const { rows } = await client.query(
       `INSERT INTO products
-         (store_id, name, price, quantity, image, details, description)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+         (store_id, name, price, quantity, image, details, description,
+          status, extra_images, delivery)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        RETURNING *`,
       [
         storeId,
@@ -224,6 +295,9 @@ export async function POST(req: Request) {
         body.image ? String(body.image) : null,
         details,
         description,
+        status,
+        extraImages,
+        JSON.stringify(parseDelivery(body.delivery)),
       ]
     );
 

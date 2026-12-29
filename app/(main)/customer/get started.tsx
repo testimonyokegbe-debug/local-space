@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Store, Users, ArrowRight } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import Slide from "@/components/Slide";
 
 const MARKET_HREF = "#market";
 
@@ -20,35 +22,54 @@ const stats = [
   { value: "75+", label: "Active Customers", Icon: Users },
 ];
 
-export default function GetStarted({ name }: { name?: string }) {
+export default function GetStarted() {
   const [greeting, setGreeting] = useState("");
+  const [name, setName] = useState("");
 
   useEffect(() => {
     setGreeting(getGreeting());
+
+    // the logged-in person's username
+    createClient()
+      .auth.getUser()
+      .then(({ data }) => {
+        const u = data.user;
+        if (!u) return;
+        setName(
+          u.user_metadata?.username ??
+            u.user_metadata?.full_name ??
+            u.email?.split("@")[0] ??
+            ""
+        );
+      });
   }, []);
 
   return (
     <>
-      {/* Greeting */}
-      <div className="text-white">
+      {/* Greeting: from the left */}
+      <Slide from="left" className="text-white">
         <h1 className="min-h-[1.2em] text-3xl font-bold md:text-5xl">
           {greeting}
           {name ? "," : ""}{" "}
           {name && <span className="text-[#c4b5fd]">{name}</span>}
         </h1>
-      </div>
+      </Slide>
 
       {/* Get Started section */}
       <section id="get-started" className="mx-auto w-full max-w-6xl scroll-mt-28 px-4 py-16">
-        <p className="mx-auto max-w-2xl text-center text-xl font-semibold text-white md:text-3xl">
-          Explore stores.{" "}
-          <span className="text-[#e8960f]">Discover services.</span>{" "}
-          <span className="text-[#c4b5fd]">
-            Connect with businesses and owners.
-          </span>
-        </p>
+        {/* Tagline: from the top */}
+        <Slide from="top" delay={0.3}>
+          <p className="mx-auto max-w-2xl text-center text-xl font-semibold text-white md:text-3xl">
+            Explore stores.{" "}
+            <span className="text-[#e8960f]">Discover services.</span>{" "}
+            <span className="text-[#c4b5fd]">
+              Connect with businesses and owners.
+            </span>
+          </p>
+        </Slide>
 
-        <div className="mt-12 grid gap-10 md:grid-cols-2 md:items-stretch">
+        {/* Picture to Get started button: from the bottom */}
+        <Slide from="bottom" delay={0.6} className="mt-12 grid gap-10 md:grid-cols-2 md:items-stretch">
           <div className="relative min-h-[320px] w-full overflow-hidden rounded-3xl border border-[#e8960f]/40 shadow-xl">
             <Image
               src="/images/philosophy.jpg"
@@ -76,7 +97,7 @@ export default function GetStarted({ name }: { name?: string }) {
 
             <p className="text-base leading-relaxed text-white/85">
               LocalSpace is a digital marketplace connecting businesses with
-              customers. We help small businesses establish an online presence,
+              customers. We help local businesses establish an online presence,
               showcase their products and services, and reach more people.
               Discover more, explore more, all in one place.
             </p>
@@ -94,7 +115,7 @@ export default function GetStarted({ name }: { name?: string }) {
               </Link>
             </div>
           </div>
-        </div>
+        </Slide>
       </section>
     </>
   );

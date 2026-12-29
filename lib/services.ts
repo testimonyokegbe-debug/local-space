@@ -1,5 +1,7 @@
 // shared by /api/services and /api/services/[id]
 
+const ZONE_KEYS = ["city", "nationwide"];
+
 export const toService = (r: any) => ({
   id: String(r.id),
   name: r.name,
@@ -13,10 +15,20 @@ export const toService = (r: any) => ({
   social: r.social ?? "",
   image: r.image ?? null,
   variants: r.variants ?? [],
+  status: (r.status ?? "live") as "draft" | "live",
+  transport: (r.transport ?? {}) as Record<string, number>,
+  unit: (r.unit ?? "") as string,
 });
+
+// "" means fixed price; "other" means nothing was typed
+const cleanUnit = (value: unknown) => {
+  const unit = String(value ?? "").trim().slice(0, 20);
+  return unit === "other" ? "" : unit;
+};
 
 // checks the body and returns clean data, or an error message
 export function parseService(body: any) {
+  const status: "draft" | "live" = body?.status === "draft" ? "draft" : "live";
   const name = String(body?.name ?? "").trim();
   const phone = String(body?.phone ?? "").trim();
   const days: string[] = Array.isArray(body?.days) ? body.days : [];
@@ -30,12 +42,27 @@ export function parseService(body: any) {
     Number(body.price) >= 0;
   const price = priceOk ? Number(body.price) : null;
 
+  // keep only the areas the seller filled in
+  const transport: Record<string, number> = {};
+
+  for (const key of ZONE_KEYS) {
+    const value = String(body?.transport?.[key] ?? "").trim();
+    if (value === "") continue;
+
+    const fare = Number(value);
+    if (!Number.isFinite(fare) || fare < 0) {
+      return { error: "Enter a valid transport fare." };
+    }
+    transport[key] = fare;
+  }
+
   // clean the sub services, skipping rows with no name
   const variants: {
     id: string;
     name: string;
     price: string;
     priceTo: string;
+    unit: string;
     description: string;
     image: string | null;
   }[] = [];
@@ -48,7 +75,8 @@ export function parseService(body: any) {
       id: String(v?.id ?? crypto.randomUUID()),
       name: vName,
       price: String(v?.price ?? "").trim(),
-      priceTo: String(v?.priceTo ?? "").trim(),
+      priceTo: "",
+      unit: cleanUnit(v?.unit),
       description: String(v?.description ?? "").trim(),
       image: v?.image ? String(v.image) : null,
     });
@@ -56,43 +84,35 @@ export function parseService(body: any) {
 
   if (!name) return { error: "Enter the service name." };
 
-  // the service price is needed unless every sub service has its own
-  const needsMainPrice =
-    variants.length === 0 || variants.some((v) => v.price === "");
+  // only published services need the full checks
+  if (status === "live") {
+    const needsMainPrice =
+      variants.length === 0 || variants.some((v) => v.price === "");
 
-  if (needsMainPrice && !priceOk) {
-    return {
-      error:
-        variants.length > 0
-          ? "Enter the service price, or give every sub service its own price."
-          : "Enter a valid price.",
-    };
-  }
-
-  for (const v of variants) {
-    if (v.price !== "" && (!Number.isFinite(Number(v.price)) || Number(v.price) < 0)) {
-      return { error: `Enter a valid price for "${v.name}".` };
-    }
-
-    const from = v.price !== "" ? Number(v.price) : (price ?? 0);
-
-    if (
-      v.priceTo !== "" &&
-      (!Number.isFinite(Number(v.priceTo)) || Number(v.priceTo) < from)
-    ) {
+    if (needsMainPrice && !priceOk) {
       return {
-        error: `"Up to" price for "${v.name}" must be more than its price.`,
+        error:
+          variants.length > 0
+            ? "Enter the service price, or give every sub service its own price."
+            : "Enter a valid price.",
       };
     }
+
+    for (const v of variants) {
+      if (v.price !== "" && (!Number.isFinite(Number(v.price)) || Number(v.price) < 0)) {
+        return { error: `Enter a valid price for "${v.name}".` };
+      }
+
+    }
+
+    if (days.length === 0) return { error: "Pick at least one available day." };
+
+    if (!timeFrom || !timeTo || timeFrom >= timeTo) {
+      return { error: "End time must be after start time." };
+    }
+
+    if (!phone) return { error: "Enter a contact number." };
   }
-
-  if (days.length === 0) return { error: "Pick at least one available day." };
-
-  if (!timeFrom || !timeTo || timeFrom >= timeTo) {
-    return { error: "End time must be after start time." };
-  }
-
-  if (!phone) return { error: "Enter a contact number." };
 
   return {
     data: {
@@ -107,6 +127,9 @@ export function parseService(body: any) {
       social: String(body?.social ?? "").trim(),
       image: body?.image ? String(body.image) : null,
       variants,
+      status,
+      transport,
+      unit: variants.length > 0 ? "" : cleanUnit(body?.unit),
     },
   };
 }

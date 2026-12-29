@@ -80,7 +80,7 @@ export default function ProductsPage() {
 
   return (
     <div className="mx-auto max-w-6xl px-6 py-12 text-white">
-      <h1 className="mb-6 text-3xl font-bold text-[#d4a63a]">My Products</h1>
+      
 
       {loading ? (
         <p className="py-20 text-center text-sm text-gray-300">Loading...</p>

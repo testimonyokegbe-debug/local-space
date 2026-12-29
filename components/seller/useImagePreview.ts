@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef } from "react";
 
-const MAX_IMAGE_SIZE = 2 * 1024 * 1024;
+const MAX_IMAGE_SIZE = 512 * 1024; // 512KB
 const ALLOWED_TYPES = ["image/png", "image/jpeg", "image/webp"];
 
 export function validateImage(file: File): string | null {
@@ -11,7 +11,7 @@ export function validateImage(file: File): string | null {
   }
 
   if (file.size > MAX_IMAGE_SIZE) {
-    return "Image must be 2 MB or smaller.";
+    return "Image must be 512KB or smaller.";
   }
 
   return null;

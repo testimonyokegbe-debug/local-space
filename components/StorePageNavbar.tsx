@@ -6,6 +6,7 @@ import Image from "next/image";
 import { Briefcase, X } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { assets } from "@/lib/assets";
+import { getCart } from "@/lib/cart";
 
 type Props = {
   logoUrl?: string | null;
@@ -25,11 +26,27 @@ function NavbarContent({
   const searchParams = useSearchParams();
   const urlQ = searchParams.get("q") ?? "";
   const [query, setQuery] = useState(urlQ);
+  const [cartCount, setCartCount] = useState(0);
 
   // keep the box in sync with the URL
   useEffect(() => {
     setQuery(urlQ);
   }, [urlQ]);
+
+  // the number on the cart icon
+  useEffect(() => {
+    const read = () =>
+      setCartCount(getCart().reduce((sum, i) => sum + i.quantity, 0));
+
+    read();
+    window.addEventListener("cart-changed", read); // this tab
+    window.addEventListener("storage", read); // other tabs
+
+    return () => {
+      window.removeEventListener("cart-changed", read);
+      window.removeEventListener("storage", read);
+    };
+  }, []);
 
   const isService = type === "service";
 
@@ -132,8 +149,17 @@ function NavbarContent({
             Home
           </Link>
         ) : (
-          <Link href="/store/cart" aria-label="Cart">
+          <Link
+            href="/store/cart"
+            aria-label={`Cart, ${cartCount} items`}
+            className="relative inline-block"
+          >
             <Image src={assets.cart} alt="Cart" width={26} height={26} />
+            {cartCount > 0 && (
+              <span className="absolute -right-2 -top-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[11px] font-bold text-white">
+                {cartCount > 99 ? "99+" : cartCount}
+              </span>
+            )}
           </Link>
         )}
       </div>

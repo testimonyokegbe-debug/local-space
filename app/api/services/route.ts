@@ -3,7 +3,7 @@ import { pool } from "../../../lib/db";
 import { toService, parseService } from "../../../lib/services";
 import { getMyBusinessSpaceId } from "../../../lib/businessSpace";
 
-// GET /api/services -> list only MY services
+// GET /api/services -> list only MY services (drafts too)
 export async function GET() {
   try {
     const businessSpaceId = await getMyBusinessSpaceId();
@@ -53,8 +53,8 @@ export async function POST(req: Request) {
     const { rows } = await pool.query(
       `INSERT INTO services
         (name, price, availability, days, time_from, time_to,
-         phone, location, social, image, variants, store_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+         phone, location, social, image, variants, store_id, status, transport, unit)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
        RETURNING *`,
       [
         data.name,
@@ -69,6 +69,9 @@ export async function POST(req: Request) {
         data.image,
         JSON.stringify(data.variants),
         businessSpaceId,
+        data.status,
+        JSON.stringify(data.transport),
+        data.unit,
       ]
     );
 

@@ -48,7 +48,7 @@ function Tabs({ active, primary }: { active: SellerType; primary: SellerType }) 
 
 /* ---------------- services ---------------- */
 
-type ApiService = Omit<Service, "price"> & { price: number };
+type CatalogueService = Service & { status?: "draft" | "live" };
 
 const effectivePrice = (v: ServiceVariant, servicePrice: string) =>
   v.price !== "" ? Number(v.price) : Number(servicePrice);
@@ -71,18 +71,35 @@ const subServicePrice = (v: ServiceVariant, servicePrice: string) => {
 };
 
 function ServicesCatalogue({ tabs }: { tabs?: ReactNode }) {
-  const [services, setServices] = useState<Service[]>([]);
+  const [services, setServices] = useState<CatalogueService[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     fetch("/api/services")
       .then((res) => res.json())
-      .then((list: ApiService[]) =>
-        setServices(list.map((s) => ({ ...s, price: String(s.price) })))
-      )
+      .then((list: CatalogueService[]) => {
+        if (Array.isArray(list)) setServices(list);
+      })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, []);
+
+  const drafts = services.filter((s) => s.status === "draft").length;
+
+  const handleDelete = async (id: string) => {
+    if (!window.confirm("Delete this service?")) return;
+
+    const res = await fetch(`/api/services/${id}`, { method: "DELETE" }).catch(
+      () => null
+    );
+
+    if (!res?.ok) {
+      window.alert("Could not delete the service.");
+      return;
+    }
+
+    setServices((prev) => prev.filter((s) => s.id !== id));
+  };
 
   return (
     <>
@@ -91,8 +108,8 @@ function ServicesCatalogue({ tabs }: { tabs?: ReactNode }) {
 
         {!loading && services.length > 0 && (
           <p className="mt-1 text-sm text-gray-300">
-            {services.length} {services.length === 1 ? "service" : "services"}{" "}
-            listed
+            {services.length - drafts} live
+            {drafts > 0 && ` · ${drafts} ${drafts === 1 ? "draft" : "drafts"}`}
           </p>
         )}
       </div>
@@ -105,70 +122,101 @@ function ServicesCatalogue({ tabs }: { tabs?: ReactNode }) {
         <Empty href="/seller/services" button="Add a service" />
       ) : (
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {services.map((service) => (
-            <div
-              key={service.id}
-              className="flex flex-col overflow-hidden rounded-xl border border-white/10 bg-white/5"
-            >
+          {services.map((service) => {
+            const isDraft = service.status === "draft";
+
+            return (
               <div
-                className="flex h-44 items-center justify-center bg-white/5 bg-cover bg-center text-sm text-gray-400"
-                style={
-                  service.image
-                    ? { backgroundImage: `url(${service.image})` }
-                    : undefined
-                }
+                key={service.id}
+                className={`flex flex-col overflow-hidden rounded-xl border bg-white/5 ${
+                  isDraft
+                    ? "border-dashed border-amber-400/60"
+                    : "border-white/10"
+                }`}
               >
-                {!service.image && "No image"}
-              </div>
-
-              <div className="flex flex-1 flex-col p-5">
-                <div className="flex items-start justify-between gap-3">
-                  <h3 className="font-semibold">{service.name}</h3>
-
-                  <p className="shrink-0 font-bold text-[#c4b5fd]">
-                    {servicePriceLabel(service)}
-                  </p>
+                <div
+                  className="relative flex h-44 items-center justify-center bg-white/5 bg-cover bg-center text-sm text-gray-400"
+                  style={
+                    service.image
+                      ? { backgroundImage: `url(${service.image})` }
+                      : undefined
+                  }
+                >
+                  {!service.image && "No image"}
+                  <span
+                    className={`absolute left-2 top-2 rounded-full px-3 py-0.5 text-xs font-semibold text-gray-900 ${
+                      isDraft ? "bg-amber-400" : "bg-green-400"
+                    }`}
+                  >
+                    {isDraft ? "Draft" : "Live"}
+                  </span>
                 </div>
 
-                <span className="mt-2 flex items-center gap-1.5 self-start rounded-full bg-[#c4b5fd]/20 px-3 py-0.5 text-xs text-[#c4b5fd]">
-                  <Clock size={12} />
-                  {service.availability}
-                </span>
+                <div className="flex flex-1 flex-col p-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <h3 className="font-semibold">{service.name}</h3>
 
-                {service.variants?.length > 0 && (
-                  <ul className="mt-4 space-y-3">
-                    {service.variants.map((v) => (
-                      <li key={v.id} className="flex gap-3">
-                        {v.image && (
-                          <div
-                            role="img"
-                            aria-label={v.name}
-                            className="h-12 w-12 shrink-0 rounded-lg bg-cover bg-center"
-                            style={{ backgroundImage: `url(${v.image})` }}
-                          />
-                        )}
+                    <p className="shrink-0 font-bold text-[#c4b5fd]">
+                      {servicePriceLabel(service)}
+                    </p>
+                  </div>
 
-                        <div className="min-w-0 flex-1">
-                          <div className="flex justify-between gap-3 text-sm text-gray-200">
-                            <span>{v.name}</span>
-                            <span className="shrink-0 text-[#c4b5fd]">
-                              {subServicePrice(v, service.price)}
-                            </span>
-                          </div>
+                  <span className="mt-2 flex items-center gap-1.5 self-start rounded-full bg-[#c4b5fd]/20 px-3 py-0.5 text-xs text-[#c4b5fd]">
+                    <Clock size={12} />
+                    {service.availability}
+                  </span>
 
-                          {v.description && (
-                            <p className="mt-0.5 text-xs text-gray-400">
-                              {v.description}
-                            </p>
+                  {service.variants?.length > 0 && (
+                    <ul className="mt-4 space-y-3">
+                      {service.variants.map((v) => (
+                        <li key={v.id} className="flex gap-3">
+                          {v.image && (
+                            <div
+                              role="img"
+                              aria-label={v.name}
+                              className="h-12 w-12 shrink-0 rounded-lg bg-cover bg-center"
+                              style={{ backgroundImage: `url(${v.image})` }}
+                            />
                           )}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex justify-between gap-3 text-sm text-gray-200">
+                              <span>{v.name}</span>
+                              <span className="shrink-0 text-[#c4b5fd]">
+                                {subServicePrice(v, service.price)}
+                              </span>
+                            </div>
+
+                            {v.description && (
+                              <p className="mt-0.5 text-xs text-gray-400">
+                                {v.description}
+                              </p>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  <div className="mt-auto flex gap-2 pt-4">
+                    <Link
+                      href={`/seller/services?edit=${service.id}`}
+                      className="flex-1 rounded-full bg-[#c4b5fd] py-1.5 text-center text-sm font-medium text-gray-900 hover:brightness-95"
+                    >
+                      {isDraft ? "Continue" : "Edit"}
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(service.id)}
+                      className="flex-1 rounded-full border border-red-400/40 py-1.5 text-sm font-medium text-red-300 hover:bg-red-500/10"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </>
@@ -194,7 +242,10 @@ type ApiProduct = {
   details?: string;
   description?: string;
   variants?: ApiVariant[];
+  status: "draft" | "live";
 };
+
+type CatalogueProduct = Product & { status: "draft" | "live" };
 
 const stockBadge = (quantity: number) => {
   if (quantity === 0) {
@@ -209,7 +260,7 @@ const stockBadge = (quantity: number) => {
 };
 
 function ProductsCatalogue({ tabs }: { tabs?: ReactNode }) {
-  const [products, setProducts] = useState<Product[]>([]);
+  const [products, setProducts] = useState<CatalogueProduct[]>([]);
   const [hasStore, setHasStore] = useState(true);
   const [loading, setLoading] = useState(true);
 
@@ -235,9 +286,9 @@ function ProductsCatalogue({ tabs }: { tabs?: ReactNode }) {
           return null;
         }
 
-        return fetch(`/api/products?storeId=${Number(store.id)}`).then((res) =>
-          res.json()
-        );
+        return fetch(
+          `/api/products?storeId=${Number(store.id)}&includeDrafts=1`
+        ).then((res) => res.json());
       })
       .then((list: ApiProduct[] | null) => {
         if (cancelled || !Array.isArray(list)) return;
@@ -252,6 +303,7 @@ function ProductsCatalogue({ tabs }: { tabs?: ReactNode }) {
             details: p.details ?? "",
             description: p.description ?? "",
             variants: p.variants ?? [],
+            status: p.status,
           }))
         );
       })
@@ -265,7 +317,24 @@ function ProductsCatalogue({ tabs }: { tabs?: ReactNode }) {
     };
   }, []);
 
-  const needsAttention = products.filter((p) => Number(p.quantity) <= 5).length;
+  const live = products.filter((p) => p.status === "live");
+  const drafts = products.length - live.length;
+  const needsAttention = live.filter((p) => Number(p.quantity) <= 5).length;
+
+  const handleDelete = async (id: string) => {
+    if (!window.confirm("Delete this product?")) return;
+
+    const res = await fetch(`/api/products/${id}`, { method: "DELETE" }).catch(
+      () => null
+    );
+
+    if (!res?.ok) {
+      window.alert("Could not delete the product.");
+      return;
+    }
+
+    setProducts((prev) => prev.filter((p) => p.id !== id));
+  };
 
   return (
     <>
@@ -274,8 +343,8 @@ function ProductsCatalogue({ tabs }: { tabs?: ReactNode }) {
 
         {!loading && products.length > 0 && (
           <p className="mt-1 text-sm text-gray-300">
-            {products.length} {products.length === 1 ? "product" : "products"}{" "}
-            listed
+            {live.length} live
+            {drafts > 0 && ` · ${drafts} ${drafts === 1 ? "draft" : "drafts"}`}
             {needsAttention > 0 && ` · ${needsAttention} low or out of stock`}
           </p>
         )}
@@ -292,14 +361,19 @@ function ProductsCatalogue({ tabs }: { tabs?: ReactNode }) {
           {products.map((product) => {
             const quantity = Number(product.quantity);
             const badge = stockBadge(quantity);
+            const isDraft = product.status === "draft";
 
             return (
               <div
                 key={product.id}
-                className="flex flex-col overflow-hidden rounded-xl border border-white/10 bg-white/5"
+                className={`flex flex-col overflow-hidden rounded-xl border bg-white/5 ${
+                  isDraft
+                    ? "border-dashed border-amber-400/60"
+                    : "border-white/10"
+                }`}
               >
                 <div
-                  className="flex h-48 items-center justify-center bg-white/5 bg-cover bg-center text-sm text-gray-400"
+                  className="relative flex h-48 items-center justify-center bg-white/5 bg-cover bg-center text-sm text-gray-400"
                   style={
                     product.image
                       ? { backgroundImage: `url(${product.image})` }
@@ -307,6 +381,13 @@ function ProductsCatalogue({ tabs }: { tabs?: ReactNode }) {
                   }
                 >
                   {!product.image && "No image"}
+                  <span
+                    className={`absolute left-2 top-2 rounded-full px-3 py-0.5 text-xs font-semibold text-gray-900 ${
+                      isDraft ? "bg-amber-400" : "bg-green-400"
+                    }`}
+                  >
+                    {isDraft ? "Draft" : "Live"}
+                  </span>
                 </div>
 
                 <div className="flex flex-1 flex-col p-4">
@@ -350,6 +431,22 @@ function ProductsCatalogue({ tabs }: { tabs?: ReactNode }) {
                       ))}
                     </ul>
                   )}
+
+                  <div className="mt-auto flex gap-2 pt-4">
+                    <Link
+                      href={`/seller/products?edit=${product.id}`}
+                      className="flex-1 rounded-full bg-[#c4b5fd] py-1.5 text-center text-sm font-medium text-gray-900 hover:brightness-95"
+                    >
+                      {isDraft ? "Continue" : "Edit"}
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(product.id)}
+                      className="flex-1 rounded-full border border-red-400/40 py-1.5 text-sm font-medium text-red-300 hover:bg-red-500/10"
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </div>
               </div>
             );
