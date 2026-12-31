@@ -24,7 +24,7 @@ A marketplace where Nigerian Local businesses sell products and take service boo
 | Pay with Paystack | Dashboard with sales insights and charts |
 | Order emails and an AI support chat | Share your business page |
 
-**Accounts:** email or Google sign-in, forgot and reset password, and role-based access to seller pages.
+**Accounts:** email or Google sign-in, forgot and reset password, and role-based access to seller pages. Email sign-up, login and password reset are protected by Cloudflare Turnstile CAPTCHA.
 
 ##  Tech Stack
 
@@ -34,6 +34,7 @@ A marketplace where Nigerian Local businesses sell products and take service boo
 | Styling and UI | Tailwind CSS, Framer Motion, Lucide icons, Recharts |
 | Database | PostgreSQL (hosted on Supabase) |
 | Auth | Supabase Auth |
+| Bot protection | Cloudflare Turnstile |
 | Payments | Paystack |
 | Images | Cloudinary |
 | Email | Nodemailer (Gmail SMTP) |
@@ -47,6 +48,7 @@ A marketplace where Nigerian Local businesses sell products and take service boo
 - Node.js 20.9 or later
 - A [Supabase](https://supabase.com/) project
 - [Cloudinary](https://cloudinary.com/), [Paystack](https://paystack.com/) and [Groq](https://groq.com/) keys
+- A [Cloudflare Turnstile](https://www.cloudflare.com/turnstile) site key and secret key
 - A Gmail account with an app password
 
 ### Install
@@ -69,6 +71,9 @@ DATABASE_URL=
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_ANON_KEY=
 
+# CAPTCHA (Cloudflare Turnstile site key)
+NEXT_PUBLIC_TURNSTILE_SITE_KEY=
+
 # App
 NEXT_PUBLIC_SITE_URL=http://localhost:3000
 
@@ -90,6 +95,8 @@ GROQ_API_KEY=
 ```
 
 > **Note:** the app expects its database tables to exist already. The SQL schema is not yet included in this repository.
+
+> **CAPTCHA:** add the Turnstile **Secret Key** in Supabase under Authentication → Attack Protection, not in `.env.local`.
 
 ### Run
 
@@ -142,5 +149,5 @@ local-space/
 ---
 
 <div align="center">
-<sub>Built in Nigeria 🇳🇬 for small businesses.</sub>
+<sub>Built in Nigeria 🇳🇬 for local businesses.</sub>
 </div>
