@@ -44,16 +44,18 @@ export async function POST(_req: Request, { params }: Ctx) {
       );
     }
 
-    // make the user a seller (never downgrade an admin).
-    // roles live in Supabase, so update them there
-    const { error: roleError } = await supabase
-      .from("profiles")
-      .update({ role: "seller" })
-      .eq("id", user.id)
-      .neq("role", "admin");
-
-    if (roleError) {
-      console.warn("Could not set seller role:", roleError.message);
+    // make the user a seller (never downgrade an admin), from the server
+    try {
+      const result = await pool.query(
+        `UPDATE public.profiles SET role = 'seller'
+         WHERE id = $1 AND role IS DISTINCT FROM 'admin'`,
+        [user.id]
+      );
+      if (result.rowCount === 0) {
+        console.warn("Seller role not set for user:", user.id);
+      }
+    } catch (roleError) {
+      console.error("Could not set seller role:", roleError);
     }
 
     return NextResponse.json(rows[0], { status: 201 });

@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
+import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import { createClient } from "@/lib/supabase/client";
 
 type FormData = {
@@ -26,6 +27,9 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
 
 export default function AuthCard() {
   const router = useRouter();
+  const qrDialog = useRef<HTMLDialogElement>(null);
+  const captcha = useRef<TurnstileInstance>(null);
+  const [captchaToken, setCaptchaToken] = useState("");
   const [isLogin, setIsLogin] = useState(true);
   const [formData, setFormData] = useState<FormData>(emptyForm);
   const [errors, setErrors] = useState<FormErrors>({});
@@ -108,6 +112,10 @@ export default function AuthCard() {
     setAuthError("");
     setInfoMessage("");
     if (!validateForm()) return;
+    if (!captchaToken) {
+      setAuthError("Please wait for the human check to finish.");
+      return;
+    }
 
     setLoading(true);
     try {
@@ -118,8 +126,15 @@ export default function AuthCard() {
         const { error } = await supabase.auth.signInWithPassword({
           email,
           password: formData.password,
+          options: { captchaToken },
         });
-        if (error) throw new Error("Invalid email or password");
+        if (error) {
+          throw new Error(
+            error.message.toLowerCase().includes("captcha")
+              ? "Human check failed. Please try again."
+              : "Invalid email or password"
+          );
+        }
 
         router.push("/customer");
         router.refresh();
@@ -130,6 +145,7 @@ export default function AuthCard() {
           options: {
             data: { full_name: formData.name.trim() },
             emailRedirectTo: `${window.location.origin}/auth/callback`,
+            captchaToken,
           },
         });
         if (error) throw new Error(error.message);
@@ -154,6 +170,9 @@ export default function AuthCard() {
       setAuthError(error instanceof Error ? error.message : "Something went wrong");
     } finally {
       setLoading(false);
+      // each check works once, so get a fresh one
+      setCaptchaToken("");
+      captcha.current?.reset();
     }
   };
 
@@ -296,6 +315,14 @@ export default function AuthCard() {
             </div>
           )}
 
+          <Turnstile
+            ref={captcha}
+            siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
+            onSuccess={setCaptchaToken}
+            onExpire={() => setCaptchaToken("")}
+            options={{ size: "flexible" }}
+          />
+
           <button
             type="submit"
             disabled={loading}
@@ -331,9 +358,32 @@ export default function AuthCard() {
             {isLogin ? "Create new account" : "Log in"}
           </button>
         </p>
+
+        {/* phones only: small QR, tap to enlarge */}
+        <button
+          type="button"
+          onClick={() => qrDialog.current?.showModal()}
+          className="mx-auto mt-4 flex flex-col items-center gap-2 md:hidden"
+        >
+          <span className="rounded-lg bg-white p-2">
+            <QRCodeSVG value={SITE_URL} size={72} />
+          </span>
+          <span className="text-xs text-[#c4b5fd] underline">Tap to enlarge QR code</span>
+        </button>
+
+        <dialog
+          ref={qrDialog}
+          onClick={() => qrDialog.current?.close()}
+          className="m-auto rounded-2xl bg-white p-6 backdrop:bg-black/80"
+        >
+          <QRCodeSVG value={SITE_URL} size={240} />
+          <p className="mt-4 text-center text-sm text-gray-900">
+            Scan to open Local Space. Tap to close.
+          </p>
+        </dialog>
       </div>
 
-      {/* RIGHT: QR code */}
+      {/* RIGHT: QR code (bigger screens) */}
       <div className="hidden flex-col items-center justify-center border-l border-white/20 bg-white/5 p-8 md:flex">
         <div className="rounded-2xl bg-white p-4">
           <QRCodeSVG value={SITE_URL} size={160} />
