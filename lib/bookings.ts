@@ -58,8 +58,8 @@ async function sendEmails(rows: any[]) {
   const b = rows[0];
   const sum = (key: string) => rows.reduce((n, r) => n + Number(r[key]), 0);
   try {
-    const { rows } = await pool.query("SELECT name, email, phone FROM stores WHERE id = $1", [b.store_id]);
-    const store = rows[0];
+        const found = await pool.query("SELECT name, email, phone FROM stores WHERE id = $1", [b.store_id]);
+    const store = found.rows[0];
     const details = [
       `Ref: ${b.payment_ref}`,
       ...rows.map(
